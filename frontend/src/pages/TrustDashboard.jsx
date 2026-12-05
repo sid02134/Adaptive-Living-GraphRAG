@@ -65,11 +65,14 @@ export const TrustDashboard = () => {
           {/* Main Trust Score Gauge */}
           <div className="glass-panel p-6 rounded-2xl border border-slate-800 flex flex-col items-center justify-between text-center space-y-6">
             <div>
-              <h3 className="font-bold text-sm text-slate-200">System Overall Trust Score</h3>
-              <p className="text-xs text-slate-400 mt-1">Weighted composite evaluation</p>
+              <span className="inline-block mb-2 px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700">
+                Reference Baseline
+              </span>
+              <h3 className="font-bold text-sm text-slate-200">System Baseline Trust Score</h3>
+              <p className="text-xs text-slate-400 mt-1">Static reference profile (live per-query scores appear in AI Chat)</p>
             </div>
 
-            <TrustGauge score={compositeScore} size="lg" confidenceLevel="High Confidence Rating" />
+            <TrustGauge score={compositeScore} size="lg" confidenceLevel="Reference Baseline" />
 
             <div className="w-full pt-4 border-t border-slate-800/80 text-xs space-y-2 text-left">
               <div className="flex justify-between">
@@ -77,17 +80,22 @@ export const TrustDashboard = () => {
                 <span className="font-mono text-cyan-300 font-bold">100% Normalized</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Hallucination Risk:</span>
-                <span className="font-mono text-emerald-400 font-bold">&lt; 3.5% Low Risk</span>
+                <span className="text-slate-400">Metrics Source:</span>
+                <span className="font-mono text-amber-300 font-bold">Static Baseline (/trust)</span>
               </div>
             </div>
           </div>
 
           {/* 4-Tier Breakdown */}
           <div className="lg:col-span-2 glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
-            <h3 className="font-bold text-sm text-slate-200 pb-3 border-b border-slate-800 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-cyan-400" />
-              4-Tier Metric Decomposition
+            <h3 className="font-bold text-sm text-slate-200 pb-3 border-b border-slate-800 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-cyan-400" />
+                4-Tier Metric Decomposition
+              </span>
+              <span className="text-[10px] font-mono text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                Reference Baseline
+              </span>
             </h3>
 
             <TrustBreakdownCard breakdown={breakdown} />

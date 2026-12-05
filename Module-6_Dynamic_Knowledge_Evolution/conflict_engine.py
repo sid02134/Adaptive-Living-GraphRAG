@@ -12,13 +12,13 @@ try:
     from .config import Module6Config
     from .models import KnowledgeClaim, ConflictRecord, ConflictPolicy, ValidityStatus
     from .trust_confidence_engine import TrustConfidenceEngine
-    from .utils import logger, append_json_log, load_json_log, calculate_days_elapsed
+    from .utils import logger, append_json_log, load_json_log, calculate_days_elapsed, calculate_exponential_decay
     from .exceptions import ConflictResolutionError
 except (ImportError, ValueError):
     from config import Module6Config
     from models import KnowledgeClaim, ConflictRecord, ConflictPolicy, ValidityStatus
     from trust_confidence_engine import TrustConfidenceEngine
-    from utils import logger, append_json_log, load_json_log, calculate_days_elapsed
+    from utils import logger, append_json_log, load_json_log, calculate_days_elapsed, calculate_exponential_decay
     from exceptions import ConflictResolutionError
 
 
@@ -190,6 +190,7 @@ class ConflictResolutionEngine:
 
         return conflict, directives
 
+    @staticmethod
     def get_all_conflicts() -> List[Dict[str, Any]]:
         """Retrieve stored conflict records from audit log file.
 

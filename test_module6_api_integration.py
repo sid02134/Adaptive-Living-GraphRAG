@@ -4,6 +4,9 @@ Purpose: Verify FastAPI HTTP integration for Module 6 endpoints (/api/v1/evoluti
 """
 
 import sys
+import json
+import tempfile
+from unittest.mock import patch
 from pathlib import Path
 from fastapi.testclient import TestClient
 
@@ -78,5 +81,49 @@ def test_evolution_api_endpoints():
     print("\n[SUCCESS] All Module 6 FastAPI Endpoints Passed Successfully!")
 
 
+def test_evolution_feedback_persistence():
+    client = TestClient(app)
+    mod_cfg = importlib.import_module("Module-6_Dynamic_Knowledge_Evolution.config")
+    Module6Config = getattr(mod_cfg, "Module6Config")
+
+    sample_conflict = [{
+        "conflict_id": "conflict_tmp_feedback_01",
+        "entity_subject": "TestEntity",
+        "predicate": "has_status",
+        "claim_a": {"id": "claim_tmp_a", "subject": "TestEntity", "predicate": "has_status", "object": "Old"},
+        "claim_b": {"id": "claim_tmp_b", "subject": "TestEntity", "predicate": "has_status", "object": "New"},
+        "resolution_status": "UNRESOLVED",
+        "winning_claim_id": None,
+        "applied_policy": None,
+        "rationale": ""
+    }]
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_conflict_file = str(Path(tmpdir) / "tmp_conflicts.json")
+        with open(tmp_conflict_file, "w", encoding="utf-8") as f:
+            json.dump(sample_conflict, f)
+
+        with patch.object(Module6Config, "CONFLICT_LOG_FILE", tmp_conflict_file):
+            res_fb = client.post(
+                "/api/v1/evolution/feedback",
+                json={
+                    "conflict_id": "conflict_tmp_feedback_01",
+                    "winning_claim_id": "claim_tmp_b",
+                    "rationale": "Verified temporary feedback persistence test"
+                }
+            )
+            assert res_fb.status_code == 200
+            assert res_fb.json()["conflict_record"]["winning_claim_id"] == "claim_tmp_b"
+
+            res_get = client.get("/api/v1/evolution/conflicts")
+            assert res_get.status_code == 200
+            saved = res_get.json()["conflicts"]
+            assert len(saved) == 1
+            assert saved[0]["resolution_status"] == "RESOLVED_MANUAL_claim_tmp_b"
+            assert saved[0]["applied_policy"] == "MANUAL_FEEDBACK"
+            assert saved[0]["rationale"] == "Verified temporary feedback persistence test"
+
+
 if __name__ == "__main__":
     test_evolution_api_endpoints()
+    test_evolution_feedback_persistence()

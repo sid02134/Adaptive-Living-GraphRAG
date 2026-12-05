@@ -28,6 +28,9 @@ AdaptiveRetrievalEngine = getattr(mod_ar, "AdaptiveRetrievalEngine")
 mod_cfg = importlib.import_module("Module-6_Dynamic_Knowledge_Evolution.config")
 Module6Config = getattr(mod_cfg, "Module6Config")
 
+mod_ut = importlib.import_module("Module-6_Dynamic_Knowledge_Evolution.utils")
+save_json_log = getattr(mod_ut, "save_json_log")
+
 
 # Initialize router with tag
 router = APIRouter(prefix="/evolution", tags=["Dynamic Knowledge Evolution"])
@@ -100,6 +103,15 @@ async def resolve_conflict_feedback(payload: ConflictFeedbackPayload):
         target["winning_claim_id"] = payload.winning_claim_id
         target["applied_policy"] = "MANUAL_FEEDBACK"
         target["rationale"] = payload.rationale
+
+        save_json_log(Module6Config.CONFLICT_LOG_FILE, conflicts)
+
+        claim_a_id = target.get("claim_a", {}).get("id")
+        claim_b_id = target.get("claim_b", {}).get("id")
+        if payload.winning_claim_id == claim_a_id and claim_b_id:
+            evolution_engine._mark_claim_superseded(claim_b_id)
+        elif payload.winning_claim_id == claim_b_id and claim_a_id:
+            evolution_engine._mark_claim_superseded(claim_a_id)
 
         return {
             "status": "success",

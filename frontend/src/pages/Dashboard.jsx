@@ -123,22 +123,22 @@ export const Dashboard = () => {
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
               Overall Trust Engine Metric
             </h3>
-            <span className="text-[10px] font-semibold text-slate-400 uppercase bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
-              Module 4
+            <span className="text-[10px] font-semibold text-amber-300 uppercase bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+              Baseline
             </span>
           </div>
 
           <div className="py-4">
-            <TrustGauge score={stats?.avg_trust_score ?? 88.5} size="lg" confidenceLevel="Verified High Trust" />
+            <TrustGauge score={stats?.avg_trust_score ?? 88.5} size="lg" confidenceLevel="Reference Baseline" />
           </div>
 
           <div className="pt-3 border-t border-slate-800 text-xs text-slate-400 space-y-2">
             <div className="flex justify-between">
-              <span>Avg Processing Latency:</span>
+              <span>Baseline Processing Latency:</span>
               <strong className="text-slate-200 font-mono">{stats?.avg_processing_time_ms ?? 142.5} ms</strong>
             </div>
             <div className="flex justify-between">
-              <span>Queries Evaluated:</span>
+              <span>Baseline Queries Tracked:</span>
               <strong className="text-slate-200 font-mono">{stats?.queries_processed ?? 12} queries</strong>
             </div>
           </div>

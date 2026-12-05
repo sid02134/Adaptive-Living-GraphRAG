@@ -5,6 +5,8 @@ Purpose: Complete test suite verifying all 11 Module 6 requirements and failure 
 """
 
 import unittest
+import tempfile
+from unittest.mock import patch
 from datetime import datetime, timezone, timedelta
 import sys
 from pathlib import Path
@@ -224,6 +226,49 @@ class TestModule6DynamicKnowledgeEvolution(unittest.TestCase):
         sparse_input = {"subject": "Test", "predicate": "has", "object": "Data"}
         res = self.evolution_engine.evaluate_and_evolve(sparse_input)
         self.assertIn(res.decision, [EvolutionDecisionType.ADD, EvolutionDecisionType.UPDATE])
+
+    def test_12_default_weighted_hybrid_conflict_resolution(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_log = str(Path(tmpdir) / "test_conflicts.json")
+            with patch.object(Module6Config, "CONFLICT_LOG_FILE", tmp_log):
+                claim_a = KnowledgeClaim(
+                    id="wh_a",
+                    subject="OpenAI",
+                    predicate="has_CEO",
+                    object="Sam Altman",
+                    source="official_press.pdf",
+                    source_type="official_doc",
+                    timestamp=(datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+                )
+                claim_b = KnowledgeClaim(
+                    id="wh_b",
+                    subject="OpenAI",
+                    predicate="has_CEO",
+                    object="Interim CEO",
+                    source="blog_post.html",
+                    source_type="blog_post",
+                    timestamp=datetime.now(timezone.utc).isoformat()
+                )
+                conflict = self.conflict_engine.detect_conflict(claim_b, [claim_a])
+                self.assertIsNotNone(conflict)
+                resolved, directives = self.conflict_engine.resolve_conflict(conflict)
+                self.assertEqual(directives["policy_applied"], "WEIGHTED_HYBRID")
+                self.assertIn(directives["winning_claim_id"], ["wh_a", "wh_b"])
+                self.assertTrue(resolved.resolution_status.startswith("RESOLVED_"))
+
+    def test_13_get_all_conflicts_static_and_instance(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_log = str(Path(tmpdir) / "test_conflicts.json")
+            with patch.object(Module6Config, "CONFLICT_LOG_FILE", tmp_log):
+                claim_a = KnowledgeClaim(id="c1", subject="S", predicate="P", object="O1")
+                claim_b = KnowledgeClaim(id="c2", subject="S", predicate="P", object="O2")
+                conflict = self.conflict_engine.detect_conflict(claim_b, [claim_a])
+                self.conflict_engine.resolve_conflict(conflict)
+
+                cls_records = ConflictResolutionEngine.get_all_conflicts()
+                inst_records = self.conflict_engine.get_all_conflicts()
+                self.assertEqual(len(cls_records), 1)
+                self.assertEqual(cls_records, inst_records)
 
 
 if __name__ == "__main__":

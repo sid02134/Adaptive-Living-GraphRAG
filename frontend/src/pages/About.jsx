@@ -1,5 +1,5 @@
 import React from 'react';
-import { Brain, Layers, GitFork, ShieldCheck, Server, Layout, ArrowDown, Code2, BookOpen } from 'lucide-react';
+import { Brain, Layers, GitFork, GitMerge, ShieldCheck, Server, Code2, BookOpen } from 'lucide-react';
 
 export const About = () => {
   const modules = [
@@ -40,10 +40,10 @@ export const About = () => {
     },
     {
       id: 'Module 6',
-      title: 'Frontend Research Dashboard',
-      icon: Layout,
+      title: 'Dynamic Knowledge Evolution',
+      icon: GitMerge,
       color: 'border-pink-500/40 text-pink-400 bg-pink-950/20',
-      details: 'Modern React + Vite + Tailwind CSS dark AI research UI with interactive graph visualizer & RAG chat workspace.',
+      details: 'Adaptive knowledge evolution (ADD/UPDATE/REPLACE/ARCHIVE/REJECT), conflict resolution, 5-factor trust scoring, temporal aging, and 4-factor adaptive retrieval.',
     },
   ];
 

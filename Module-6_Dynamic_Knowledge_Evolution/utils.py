@@ -140,3 +140,19 @@ def load_json_log(filepath: str) -> List[Dict[str, Any]]:
     except Exception as e:
         logger.error(f"Failed to read JSON audit log '{filepath}': {e}")
         return []
+
+
+def save_json_log(filepath: str, items: List[Dict[str, Any]]) -> None:
+    """Persist a complete list of records to a JSON audit log file.
+
+    Args:
+        filepath (str): Path to JSON file.
+        items (List[Dict[str, Any]]): Records list to write.
+    """
+    try:
+        Path(filepath).parent.mkdir(parents=True, exist_ok=True)
+        with open(filepath, "w", encoding="utf-8") as f:
+            json.dump(items, f, indent=2, default=str)
+    except Exception as e:
+        logger.error(f"Failed to save JSON audit log '{filepath}': {e}")
+        raise
