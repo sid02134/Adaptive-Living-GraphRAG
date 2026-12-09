@@ -19,7 +19,7 @@ api.interceptors.response.use(
     if (error.response) {
       errorMessage = error.response.data?.detail || error.response.data?.message || `Server returned status ${error.response.status}`;
     } else if (error.request) {
-      errorMessage = 'Unable to connect to the backend server. Please verify FastAPI is running at ' + API_BASE_URL;
+      errorMessage = 'Unable to reach the application service. Please make sure the server is running and try again.';
     } else {
       errorMessage = error.message;
     }

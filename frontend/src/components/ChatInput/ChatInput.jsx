@@ -64,7 +64,7 @@ export const ChatInput = ({ onSendMessage, loading }) => {
           <div>
             <div className="flex justify-between text-slate-300 mb-1">
               <span>Hybrid Alpha ({settings.alpha})</span>
-              <span className="text-slate-500">Dense vs Sparse Weight</span>
+              <span className="text-slate-500">Vector vs. Graph Balance</span>
             </div>
             <input
               type="range"

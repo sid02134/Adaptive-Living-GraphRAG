@@ -25,7 +25,7 @@ export const Layout = ({ children }) => {
           </main>
 
           <footer className="py-4 px-6 border-t border-slate-800/60 text-center text-xs text-slate-500">
-            Adaptive Living GraphRAG Framework &copy; 2026 — Trust-Aware LLM Retrieval Research Dashboard
+            Adaptive Living GraphRAG &copy; 2026 &mdash; Trust-Aware Dynamic Knowledge Evolution Framework
           </footer>
         </div>
       </div>

@@ -1,69 +1,20 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { getHealthStatus } from '../services/healthService';
+import React, { createContext, useContext, useState } from 'react';
 
 const AppContext = createContext();
 
 export const AppProvider = ({ children }) => {
-  const [health, setHealth] = useState({
-    status: 'checking',
-    components: {
-      api: { status: 'checking', details: 'Connecting...' },
-      chromadb: { status: 'checking', details: 'Connecting...' },
-      neo4j: { status: 'checking', details: 'Connecting...' },
-      ollama: { status: 'checking', details: 'Connecting...' },
-    },
-  });
-  const [healthLoading, setHealthLoading] = useState(true);
-
-  // System settings state
+  // User-facing retrieval & answer preferences
   const [settings, setSettings] = useState({
     topK: 5,
     alpha: 0.6,
     temperature: 0.2,
-    chunkSize: 500,
-    chunkOverlap: 100,
-    llmModel: 'Llama 3',
-    backendUrl: import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000',
   });
 
-  // Recent documents list stored in state
-  const [uploadedDocuments, setUploadedDocuments] = useState([
-    {
-      id: 'doc-1',
-      filename: 'GraphRAG_Architecture_Doc.pdf',
-      chunks_processed: 18,
-      entities_extracted: 42,
-      upload_date: new Date().toISOString(),
-      status: 'Indexed',
-    },
-  ]);
+  // Documents uploaded during the current session
+  const [uploadedDocuments, setUploadedDocuments] = useState([]);
 
-  const refreshHealth = async () => {
-    setHealthLoading(true);
-    try {
-      const data = await getHealthStatus();
-      setHealth(data);
-    } catch (err) {
-      setHealth({
-        status: 'degraded',
-        components: {
-          api: { status: 'offline', details: err.message },
-          chromadb: { status: 'unknown', details: 'Backend offline' },
-          neo4j: { status: 'unknown', details: 'Backend offline' },
-          ollama: { status: 'unknown', details: 'Backend offline' },
-        },
-      });
-    } finally {
-      setHealthLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    refreshHealth();
-    // Auto refresh health every 30 seconds
-    const interval = setInterval(refreshHealth, 30000);
-    return () => clearInterval(interval);
-  }, []);
+  // Real AI Chat query evaluations recorded during the current session
+  const [queryHistory, setQueryHistory] = useState([]);
 
   const addDocument = (docInfo) => {
     const newDoc = {
@@ -77,16 +28,32 @@ export const AppProvider = ({ children }) => {
     setUploadedDocuments((prev) => [newDoc, ...prev]);
   };
 
+  const recordQueryResult = (result) => {
+    if (!result || typeof result.trust_score !== 'number') return;
+    setQueryHistory((prev) => [
+      {
+        id: result.id || `query-${Date.now()}`,
+        query: result.query,
+        trust_score: result.trust_score,
+        trust_percentage: result.trust_percentage,
+        confidence_level: result.confidence_level,
+        trust_breakdown: result.trust_breakdown,
+        citations_count: (result.citations || []).length,
+        timestamp: new Date().toISOString(),
+      },
+      ...prev,
+    ]);
+  };
+
   return (
     <AppContext.Provider
       value={{
-        health,
-        healthLoading,
-        refreshHealth,
         settings,
         setSettings,
         uploadedDocuments,
         addDocument,
+        queryHistory,
+        recordQueryResult,
       }}
     >
       {children}

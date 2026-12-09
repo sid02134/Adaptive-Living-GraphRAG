@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   GitMerge,
   ShieldCheck,
@@ -8,19 +9,23 @@ import {
   RefreshCw,
   PlusCircle,
   Search,
-  CheckCircle2,
   XCircle,
   Archive,
-  ArrowRight,
   Sliders,
   Layers,
   Activity,
 } from 'lucide-react';
 import { evolutionService } from '../services/evolutionService';
+import { ErrorCard } from '../components/ErrorState/ErrorCard';
+
+const VALID_TABS = ['overview', 'evolve', 'conflicts', 'retrieval', 'history'];
 
 export const KnowledgeEvolution = () => {
-  const [activeTab, setActiveTab] = useState('overview');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = VALID_TABS.includes(searchParams.get('tab')) ? searchParams.get('tab') : 'overview';
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
   const [statusData, setStatusData] = useState(null);
   const [historyData, setHistoryData] = useState([]);
   const [conflictsData, setConflictsData] = useState([]);
@@ -48,8 +53,26 @@ export const KnowledgeEvolution = () => {
   const [includeHistorical, setIncludeHistorical] = useState(false);
   const [retrievalResults, setRetrievalResults] = useState(null);
 
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    if (tabParam && VALID_TABS.includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, [searchParams]);
+
+  const handleTabChange = (tabId) => {
+    setActiveTab(tabId);
+    setError(null);
+    if (tabId === 'overview') {
+      setSearchParams({});
+    } else {
+      setSearchParams({ tab: tabId });
+    }
+  };
+
   const fetchDashboardData = async () => {
     setLoading(true);
+    setError(null);
     try {
       const [statusRes, historyRes, conflictsRes] = await Promise.all([
         evolutionService.getStatus().catch(() => null),
@@ -61,7 +84,7 @@ export const KnowledgeEvolution = () => {
       if (historyRes?.history) setHistoryData(historyRes.history);
       if (conflictsRes?.conflicts) setConflictsData(conflictsRes.conflicts);
     } catch (err) {
-      console.error('Failed to fetch evolution data:', err);
+      setError(err.message || 'Unable to load evolution data.');
     } finally {
       setLoading(false);
     }
@@ -75,6 +98,7 @@ export const KnowledgeEvolution = () => {
     e.preventDefault();
     if (!updateForm.subject || !updateForm.predicate || !updateForm.object) return;
     setLoading(true);
+    setError(null);
     try {
       const res = await evolutionService.updateKnowledge(updateForm);
       if (res?.evolution_result) {
@@ -82,7 +106,7 @@ export const KnowledgeEvolution = () => {
         fetchDashboardData();
       }
     } catch (err) {
-      alert('Error updating knowledge: ' + err.message);
+      setError(err.message || 'Unable to evaluate knowledge update.');
     } finally {
       setLoading(false);
     }
@@ -90,11 +114,12 @@ export const KnowledgeEvolution = () => {
 
   const handleConflictResolve = async (conflictId, winningClaimId) => {
     setLoading(true);
+    setError(null);
     try {
-      await evolutionService.resolveConflictFeedback(conflictId, winningClaimId, 'Manual override via UI');
+      await evolutionService.resolveConflictFeedback(conflictId, winningClaimId, 'Manual review selection');
       fetchDashboardData();
     } catch (err) {
-      alert('Error resolving conflict: ' + err.message);
+      setError(err.message || 'Unable to resolve conflict.');
     } finally {
       setLoading(false);
     }
@@ -104,6 +129,7 @@ export const KnowledgeEvolution = () => {
     e.preventDefault();
     if (!retrievalQuery) return;
     setLoading(true);
+    setError(null);
     try {
       const res = await evolutionService.adaptiveQuery({
         query: retrievalQuery,
@@ -115,7 +141,7 @@ export const KnowledgeEvolution = () => {
         setRetrievalResults(res.adaptive_retrieval);
       }
     } catch (err) {
-      alert('Error performing adaptive retrieval: ' + err.message);
+      setError(err.message || 'Unable to run adaptive retrieval.');
     } finally {
       setLoading(false);
     }
@@ -147,14 +173,11 @@ export const KnowledgeEvolution = () => {
             </div>
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-100 flex items-center gap-2">
-              Module 6: Dynamic Knowledge Evolution
-              <span className="text-xs px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-mono">
-                Active Engine
-              </span>
+            <h1 className="text-xl font-bold text-slate-100">
+              Dynamic Knowledge Evolution
             </h1>
             <p className="text-sm text-slate-400 mt-0.5">
-              5-Factor Adaptive Knowledge Graph Evolution, Conflict Resolution & Temporal Aging
+              Evaluate incoming facts, resolve contradictions, track temporal aging, and run 4-factor adaptive retrieval
             </p>
           </div>
         </div>
@@ -163,24 +186,26 @@ export const KnowledgeEvolution = () => {
           disabled={loading}
           className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-sm font-semibold transition border border-slate-700"
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh Status
+          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} /> Refresh Data
         </button>
       </div>
 
+      {error && <ErrorCard title="Action Could Not Be Completed" message={error} onRetry={fetchDashboardData} />}
+
       {/* Tabs */}
-      <div className="flex border-b border-slate-800 gap-2">
+      <div className="flex flex-wrap border-b border-slate-800 gap-2">
         {[
-          { id: 'overview', label: 'Engine Overview', icon: Layers },
+          { id: 'overview', label: 'Overview', icon: Layers },
           { id: 'evolve', label: 'Evolve Knowledge', icon: PlusCircle },
-          { id: 'conflicts', label: `Conflict Center (${conflictsData.length})`, icon: AlertTriangle },
-          { id: 'retrieval', label: '4-Factor Adaptive Retrieval', icon: Sliders },
-          { id: 'history', label: 'Audit History', icon: Clock },
+          { id: 'conflicts', label: `Resolve Conflicts (${conflictsData.length})`, icon: AlertTriangle },
+          { id: 'retrieval', label: 'Adaptive Retrieval', icon: Sliders },
+          { id: 'history', label: 'Evolution History', icon: Clock },
         ].map((tab) => {
           const Icon = tab.icon;
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => handleTabChange(tab.id)}
               className={`flex items-center gap-2 px-4 py-3 font-semibold text-sm transition-all rounded-t-xl border-b-2 ${
                 activeTab === tab.id
                   ? 'border-cyan-400 text-cyan-400 bg-slate-900/60'
@@ -214,15 +239,15 @@ export const KnowledgeEvolution = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
               <h2 className="text-base font-bold text-slate-200 flex items-center gap-2">
-                <Activity className="w-5 h-5 text-cyan-400" /> Module 6 Functional Engines
+                <Activity className="w-5 h-5 text-cyan-400" /> Knowledge Evolution Capabilities
               </h2>
               <ul className="space-y-3">
                 {[
-                  { name: '1. Adaptive Knowledge Evolution Engine', desc: 'Evaluates facts & emits ADD / UPDATE / REPLACE / ARCHIVE / REJECT decisions.' },
-                  { name: '2. Conflict Resolution Engine', desc: 'Detects contradictions & enforces configurable resolution policies.' },
-                  { name: '3. Trust & Confidence Engine', desc: 'Calculates multi-factor score: S_rel, S_fresh, S_evid, S_agree, S_relv.' },
-                  { name: '4. Temporal Knowledge Aging Engine', desc: 'Computes exponential time decay (Freshness = exp(-lambda*t)) & validity flags.' },
-                  { name: '5. Adaptive Retrieval Engine', desc: 'Combines Vector (w1) + Graph (w2) + Trust (w3) + Freshness (w4) scores.' },
+                  { name: 'Adaptive Knowledge Evolution', desc: 'Evaluates new claims and chooses ADD, UPDATE, REPLACE, ARCHIVE, or REJECT.' },
+                  { name: 'Conflict Resolution', desc: 'Detects contradicting claims and resolves them while preserving superseded history.' },
+                  { name: 'Trust & Confidence Scoring', desc: 'Evaluates source reliability, freshness, supporting evidence, graph agreement, and relevance.' },
+                  { name: 'Temporal Knowledge Aging', desc: 'Applies time-based freshness decay and flags outdated or archived facts.' },
+                  { name: 'Adaptive Retrieval', desc: 'Ranks retrieved knowledge using vector similarity, graph context, trust, and freshness.' },
                 ].map((e, idx) => (
                   <li key={idx} className="p-3 rounded-xl bg-slate-950/60 border border-slate-800/80">
                     <h3 className="text-sm font-bold text-slate-200">{e.name}</h3>
@@ -234,24 +259,24 @@ export const KnowledgeEvolution = () => {
 
             <div className="p-6 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-4">
               <h2 className="text-base font-bold text-slate-200 flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-indigo-400" /> Engine Parameters & Config
+                <ShieldCheck className="w-5 h-5 text-indigo-400" /> Evolution Policies &amp; Aging Rules
               </h2>
-              <div className="space-y-3 font-mono text-xs">
+              <div className="space-y-3 text-xs">
                 <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 flex justify-between items-center">
-                  <span className="text-slate-400">Default Conflict Policy:</span>
-                  <span className="text-cyan-300 font-bold">{statusData?.configuration?.default_conflict_policy || 'WEIGHTED_HYBRID'}</span>
+                  <span className="text-slate-400">Default Conflict Policy</span>
+                  <span className="text-cyan-300 font-semibold">{statusData?.configuration?.default_conflict_policy || 'WEIGHTED_HYBRID'}</span>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 flex justify-between items-center">
-                  <span className="text-slate-400">Lambda Decay Constant (λ):</span>
-                  <span className="text-emerald-300 font-bold">{statusData?.configuration?.lambda_decay || 0.01}</span>
+                  <span className="text-slate-400">Freshness Decay Rate</span>
+                  <span className="text-emerald-300 font-mono font-semibold">&lambda; = {statusData?.configuration?.lambda_decay ?? 0.01}</span>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 flex justify-between items-center">
-                  <span className="text-slate-400">Outdated Threshold (Days):</span>
-                  <span className="text-amber-300 font-bold">{statusData?.configuration?.outdated_threshold_days || 180} days</span>
+                  <span className="text-slate-400">Outdated Age Threshold</span>
+                  <span className="text-amber-300 font-semibold">{statusData?.configuration?.outdated_threshold_days ?? 180} days</span>
                 </div>
                 <div className="p-3 rounded-xl bg-slate-950/60 border border-slate-800 flex justify-between items-center">
-                  <span className="text-slate-400">Archive Threshold (Days):</span>
-                  <span className="text-purple-300 font-bold">{statusData?.configuration?.archive_threshold_days || 365} days</span>
+                  <span className="text-slate-400">Archive Age Threshold</span>
+                  <span className="text-purple-300 font-semibold">{statusData?.configuration?.archive_threshold_days ?? 365} days</span>
                 </div>
               </div>
             </div>
@@ -506,7 +531,7 @@ export const KnowledgeEvolution = () => {
                 onChange={(e) => setIncludeHistorical(e.target.checked)}
                 className="w-4 h-4 rounded border-slate-800 text-cyan-500"
               />
-              <label htmlFor="hist" className="text-xs text-slate-300 font-semibold">Include Superceded / Archived Historical Knowledge</label>
+              <label htmlFor="hist" className="text-xs text-slate-300 font-semibold">Include Superseded &amp; Archived Historical Knowledge</label>
             </div>
 
             <div className="flex gap-2">

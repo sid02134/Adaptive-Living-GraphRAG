@@ -1,6 +1,6 @@
 import React from 'react';
 
-export const SkeletonLoader = ({ count = 3, type = 'card' }) => {
+export const SkeletonLoader = ({ count = 3 }) => {
   return (
     <div className="space-y-3 animate-pulse">
       {Array.from({ length: count }).map((_, i) => (

@@ -1,6 +1,6 @@
 import React from 'react';
 
-export const TrustGauge = ({ score = 88.5, confidenceLevel = 'High Trust', size = 'md' }) => {
+export const TrustGauge = ({ score = 0, confidenceLevel = '', size = 'md' }) => {
   const percentage = Math.min(100, Math.max(0, score));
   const radius = size === 'lg' ? 70 : 50;
   const strokeWidth = size === 'lg' ? 12 : 8;

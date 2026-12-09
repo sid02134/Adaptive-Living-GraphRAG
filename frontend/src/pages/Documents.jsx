@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FileText, Search, Upload, Filter, Layers, GitFork } from 'lucide-react';
+import { FileText, Search, Upload } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { PDFUploader } from '../components/DocumentCard/PDFUploader';
 import { DocumentCard } from '../components/DocumentCard/DocumentCard';
@@ -19,10 +19,10 @@ export const Documents = () => {
       <div>
         <h2 className="text-2xl font-extrabold text-slate-100 tracking-tight flex items-center gap-2">
           <FileText className="w-6 h-6 text-indigo-400" />
-          Document Ingestion & Management
+          Document Management
         </h2>
         <p className="text-xs text-slate-400 mt-1">
-          Upload PDF documents to automatically trigger Module 1 text chunking and Module 2 Neo4j entity graph construction.
+          Upload PDF documents to extract text chunks, identify key concepts, and index them for AI Q&amp;A.
         </p>
       </div>
 
@@ -30,7 +30,7 @@ export const Documents = () => {
       <div className="glass-panel p-6 rounded-3xl border border-slate-800 space-y-4">
         <h3 className="font-bold text-sm text-slate-200 flex items-center gap-2">
           <Upload className="w-4 h-4 text-cyan-400" />
-          Upload New Research PDF Document
+          Upload Research PDF Document
         </h3>
         <PDFUploader />
       </div>
@@ -39,9 +39,9 @@ export const Documents = () => {
       <div className="glass-panel p-6 rounded-3xl border border-slate-800 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800">
           <div>
-            <h3 className="font-bold text-sm text-slate-200">Ingested PDF Knowledge Base</h3>
+            <h3 className="font-bold text-sm text-slate-200">Uploaded in This Session</h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Showing {filteredDocs.length} of {uploadedDocuments.length} total documents
+              Showing {filteredDocs.length} of {uploadedDocuments.length} uploaded documents
             </p>
           </div>
 
@@ -59,8 +59,8 @@ export const Documents = () => {
 
         {filteredDocs.length === 0 ? (
           <EmptyState
-            title="No PDF documents match search"
-            message="Upload a PDF above to ingest it into ChromaDB vector store and Neo4j knowledge graph."
+            title="No documents uploaded in this session"
+            message="Upload a PDF above to process its text, extract entities, and make it available for AI Chat."
             icon={FileText}
           />
         ) : (

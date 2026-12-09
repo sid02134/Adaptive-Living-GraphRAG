@@ -40,10 +40,10 @@ export const KnowledgeGraph = () => {
         <div>
           <h2 className="text-2xl font-extrabold text-slate-100 tracking-tight flex items-center gap-2">
             <Network className="w-6 h-6 text-cyan-400" />
-            Neo4j Knowledge Graph Visualizer
+            Knowledge Graph Explorer
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Explore extracted entity nodes and semantic relationships generated in Module 2.
+            Explore extracted concepts and semantic relationships across your knowledge base.
           </p>
         </div>
 
@@ -106,7 +106,7 @@ export const KnowledgeGraph = () => {
       {loading ? (
         <SkeletonLoader count={1} />
       ) : error ? (
-        <ErrorCard title="Failed to load Neo4j Graph" message={error} onRetry={() => fetchGraph(queryEntity)} />
+        <ErrorCard title="Unable to load Knowledge Graph" message={error} onRetry={() => fetchGraph(queryEntity)} />
       ) : (
         <GraphViewer data={graphData} />
       )}

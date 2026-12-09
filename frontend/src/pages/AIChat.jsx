@@ -1,23 +1,22 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MessageSquare, Trash2, Sparkles, ShieldCheck, Cpu } from 'lucide-react';
+import { MessageSquare, Trash2, Sparkles, Cpu } from 'lucide-react';
+import { useApp } from '../context/AppContext';
 import { askQuestion } from '../services/chatService';
 import { ChatMessage } from '../components/ChatMessage/ChatMessage';
 import { ChatInput } from '../components/ChatInput/ChatInput';
 import { ErrorCard } from '../components/ErrorState/ErrorCard';
 
 export const AIChat = () => {
+  const { recordQueryResult } = useApp();
   const [messages, setMessages] = useState([
     {
       id: 'welcome-msg',
       sender: 'bot',
+      isWelcome: true,
       answer:
-        'Hello! I am your **Adaptive Living GraphRAG Assistant**. Ask me any question based on your ingested PDF documents. I will retrieve context chunks from **ChromaDB**, verify entity triples in **Neo4j**, evaluate trust metrics, and synthesize an answer using **Llama 3**.',
+        'Hello! I am your Adaptive Living GraphRAG Assistant. Ask any question about your uploaded documents—I will retrieve relevant passages, verify concept relationships, evaluate confidence, and provide a cited answer.',
       markdown_response:
-        'Hello! I am your **Adaptive Living GraphRAG Assistant**.\n\nAsk me any question based on your ingested PDF documents. I will retrieve context chunks from **ChromaDB**, verify entity triples in **Neo4j**, evaluate trust metrics, and synthesize an answer using **Llama 3**.',
-      trust_score: 0.92,
-      trust_percentage: 92.0,
-      confidence_level: 'High Confidence',
-      processing_time_ms: 120.0,
+        'Hello! I am your **Adaptive Living GraphRAG Assistant**.\n\nAsk any question about your uploaded documents—I will retrieve relevant passages, verify concept relationships, evaluate confidence, and provide a cited answer.',
       citations: [],
       sources: [],
     },
@@ -65,8 +64,9 @@ export const AIChat = () => {
       };
 
       setMessages((prev) => [...prev, botMsg]);
+      recordQueryResult(botMsg);
     } catch (err) {
-      setError(err.message || 'Failed to process question. Please ensure FastAPI and Ollama are active.');
+      setError(err.message || 'Unable to generate an answer right now. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -77,12 +77,9 @@ export const AIChat = () => {
       {
         id: 'welcome-msg',
         sender: 'bot',
-        answer: 'Chat cleared. Ask a new research question to start retrieval.',
-        markdown_response: 'Chat cleared. Ask a new research question to start retrieval.',
-        trust_score: 0.9,
-        trust_percentage: 90.0,
-        confidence_level: 'High Confidence',
-        processing_time_ms: 50.0,
+        isWelcome: true,
+        answer: 'Chat cleared. Ask a new question to retrieve grounded answers and citations.',
+        markdown_response: 'Chat cleared. Ask a new question to retrieve grounded answers and citations.',
         citations: [],
         sources: [],
       },
@@ -97,10 +94,10 @@ export const AIChat = () => {
         <div>
           <h2 className="text-xl font-extrabold text-slate-100 tracking-tight flex items-center gap-2">
             <MessageSquare className="w-5 h-5 text-cyan-400" />
-            GraphRAG RAG Assistant Workspace
+            AI Research Assistant
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Powered by ChromaDB Vector Search, Neo4j Entity Triples, and Ollama Llama 3
+            Ask questions across your documents with hybrid retrieval, citations, and trust scoring
           </p>
         </div>
 
@@ -127,12 +124,12 @@ export const AIChat = () => {
             </div>
             <div className="flex-1 glass-panel rounded-2xl p-4 border border-slate-800 text-xs text-cyan-300 font-mono flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-cyan-400 animate-spin" />
-              <span>Executing hybrid retrieval, Neo4j graph alignment, and Llama 3 synthesis...</span>
+              <span>Searching evidence, verifying graph context, and generating cited answer...</span>
             </div>
           </div>
         )}
 
-        {error && <ErrorCard title="Query Processing Failed" message={error} />}
+        {error && <ErrorCard title="Unable to Process Question" message={error} />}
 
         <div ref={messagesEndRef} />
       </div>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FileText, ExternalLink, ChevronDown, ChevronUp, Tag, Layers } from 'lucide-react';
+import { FileText, ChevronDown, ChevronUp, Layers } from 'lucide-react';
 
 export const SourceCard = ({ citation, source }) => {
   const [expanded, setExpanded] = useState(false);

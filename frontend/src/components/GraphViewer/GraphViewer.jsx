@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, ZoomIn, ZoomOut, RotateCcw, Maximize2, Minimize2, Filter, Info, Tag, Network } from 'lucide-react';
+import { Search, ZoomIn, ZoomOut, RotateCcw, Maximize2, Minimize2, Filter, Network } from 'lucide-react';
 
 export const GraphViewer = ({ data, onNodeSelect }) => {
   const [nodes, setNodes] = useState([]);

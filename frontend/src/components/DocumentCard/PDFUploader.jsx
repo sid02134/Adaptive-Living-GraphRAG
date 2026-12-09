@@ -1,10 +1,10 @@
 import React, { useState, useRef } from 'react';
-import { Upload, FileText, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { Upload, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { uploadDocument } from '../../services/documentService';
 import { useApp } from '../../context/AppContext';
 
 export const PDFUploader = ({ onUploadSuccess }) => {
-  const { addDocument, refreshHealth } = useApp();
+  const { addDocument } = useApp();
   const [isDragging, setIsDragging] = useState(false);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -37,7 +37,6 @@ export const PDFUploader = ({ onUploadSuccess }) => {
       
       // Update global document context
       addDocument(response);
-      refreshHealth();
 
       if (onUploadSuccess) {
         onUploadSuccess(response);
@@ -102,7 +101,7 @@ export const PDFUploader = ({ onUploadSuccess }) => {
               {loading ? 'Processing Document...' : 'Drag & drop PDF document here'}
             </h3>
             <p className="text-xs text-slate-400 mt-1">
-              Automated Module 1 text chunking & Module 2 Neo4j entity extraction
+              Extracts text chunks, named entities, and concept relationships automatically
             </p>
           </div>
 

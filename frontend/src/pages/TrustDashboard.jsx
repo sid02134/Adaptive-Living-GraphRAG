@@ -1,118 +1,156 @@
-import React, { useState, useEffect } from 'react';
-import { ShieldCheck, Target, GitMerge, FileCheck, Award, Info, Sparkles } from 'lucide-react';
-import { getTrustBreakdown } from '../services/trustService';
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  ShieldCheck,
+  Target,
+  GitMerge,
+  FileCheck,
+  Info,
+  MessageSquare,
+  Clock,
+  ArrowRight,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
 import { TrustGauge } from '../components/TrustScore/TrustGauge';
 import { TrustBreakdownCard } from '../components/TrustScore/TrustBreakdownCard';
-import { SkeletonLoader } from '../components/Loading/SkeletonLoader';
-import { ErrorCard } from '../components/ErrorState/ErrorCard';
 
 export const TrustDashboard = () => {
-  const [breakdown, setBreakdown] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const navigate = useNavigate();
+  const { queryHistory } = useApp();
+  const [selectedIdx, setSelectedIdx] = useState(0);
 
-  const fetchTrust = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await getTrustBreakdown();
-      setBreakdown(data);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchTrust();
-  }, []);
-
-  // Compute weighted composite trust score based on official formula
-  const sem = breakdown?.semantic_similarity ?? 89.5;
-  const src = breakdown?.source_reliability ?? 92.0;
-  const grp = breakdown?.graph_consistency ?? 85.0;
-  const cit = breakdown?.citation_coverage ?? 87.5;
-
-  const compositeScore = 0.4 * sem + 0.3 * src + 0.2 * grp + 0.1 * cit;
+  const activeEvaluation = queryHistory[selectedIdx] || null;
 
   return (
     <div className="space-y-8">
       {/* Header */}
       <div className="glass-panel p-6 rounded-3xl border border-slate-800 bg-gradient-to-r from-emerald-950/30 via-slate-900/80 to-indigo-950/40 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
-              <Award className="w-3.5 h-3.5" />
-              Module 4 Key Contribution
-            </span>
-          </div>
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-100 mt-2 tracking-tight">
-            Trust-Aware Evaluation Engine
+        <div className="space-y-1.5">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-100 tracking-tight">
+            Trust &amp; Evidence Evaluation
           </h2>
-          <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-            A novel multi-tier verification formula evaluating RAG hallucination risk, source reliability, and graph consistency.
+          <p className="text-xs text-slate-400 max-w-2xl leading-relaxed">
+            Inspect how answers and knowledge claims are scored using semantic relevance, source reliability,
+            graph consistency, and verifiable citations.
           </p>
         </div>
+
+        <button
+          onClick={() => navigate('/chat')}
+          className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white text-xs font-semibold flex items-center gap-2 self-start md:self-auto shadow-md shadow-indigo-500/20 transition-all"
+        >
+          <MessageSquare className="w-4 h-4" />
+          Ask AI to Generate Score
+        </button>
       </div>
 
-      {loading ? (
-        <SkeletonLoader count={3} />
-      ) : error ? (
-        <ErrorCard title="Trust breakdown unavailable" message={error} onRetry={fetchTrust} />
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Main Trust Score Gauge */}
-          <div className="glass-panel p-6 rounded-2xl border border-slate-800 flex flex-col items-center justify-between text-center space-y-6">
-            <div>
-              <span className="inline-block mb-2 px-2 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700">
-                Reference Baseline
+      {/* Live Session Evaluation Results */}
+      {activeEvaluation ? (
+        <div className="space-y-6">
+          {queryHistory.length > 1 && (
+            <div className="glass-panel p-4 rounded-2xl border border-slate-800 space-y-2">
+              <span className="text-xs font-semibold text-slate-300">
+                Evaluated Questions in This Session ({queryHistory.length})
               </span>
-              <h3 className="font-bold text-sm text-slate-200">System Baseline Trust Score</h3>
-              <p className="text-xs text-slate-400 mt-1">Static reference profile (live per-query scores appear in AI Chat)</p>
+              <div className="flex flex-wrap gap-2">
+                {queryHistory.map((item, idx) => (
+                  <button
+                    key={item.id}
+                    onClick={() => setSelectedIdx(idx)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors max-w-xs truncate ${
+                      selectedIdx === idx
+                        ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-200'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {item.query} ({item.trust_percentage}%)
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="glass-panel p-6 rounded-2xl border border-slate-800 flex flex-col items-center justify-between text-center space-y-5">
+              <div>
+                <h3 className="font-bold text-sm text-slate-200">Evaluated Answer Trust</h3>
+                <p className="text-xs text-slate-400 mt-1 line-clamp-2">&ldquo;{activeEvaluation.query}&rdquo;</p>
+              </div>
+
+              <TrustGauge
+                score={activeEvaluation.trust_percentage}
+                size="lg"
+                confidenceLevel={activeEvaluation.confidence_level}
+              />
+
+              <div className="w-full pt-4 border-t border-slate-800/80 text-xs space-y-2 text-left">
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Citations Included:</span>
+                  <span className="font-mono text-cyan-300 font-bold">
+                    {activeEvaluation.citations_count} sources
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Evaluated At:</span>
+                  <span className="font-mono text-slate-300">
+                    {new Date(activeEvaluation.timestamp).toLocaleTimeString()}
+                  </span>
+                </div>
+              </div>
             </div>
 
-            <TrustGauge score={compositeScore} size="lg" confidenceLevel="Reference Baseline" />
+            <div className="lg:col-span-2 glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
+              <h3 className="font-bold text-sm text-slate-200 pb-3 border-b border-slate-800 flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-cyan-400" />
+                4-Tier Metric Breakdown for Selected Query
+              </h3>
 
-            <div className="w-full pt-4 border-t border-slate-800/80 text-xs space-y-2 text-left">
-              <div className="flex justify-between">
-                <span className="text-slate-400">Formula Weighting:</span>
-                <span className="font-mono text-cyan-300 font-bold">100% Normalized</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Metrics Source:</span>
-                <span className="font-mono text-amber-300 font-bold">Static Baseline (/trust)</span>
-              </div>
+              <TrustBreakdownCard breakdown={activeEvaluation.trust_breakdown} />
             </div>
           </div>
-
-          {/* 4-Tier Breakdown */}
-          <div className="lg:col-span-2 glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
-            <h3 className="font-bold text-sm text-slate-200 pb-3 border-b border-slate-800 flex items-center justify-between gap-2">
-              <span className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-cyan-400" />
-                4-Tier Metric Decomposition
-              </span>
-              <span className="text-[10px] font-mono text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
-                Reference Baseline
-              </span>
-            </h3>
-
-            <TrustBreakdownCard breakdown={breakdown} />
+        </div>
+      ) : (
+        <div className="glass-panel p-8 rounded-2xl border border-slate-800 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto">
+            <ShieldCheck className="w-6 h-6" />
+          </div>
+          <div className="max-w-lg mx-auto space-y-1.5">
+            <h3 className="font-bold text-base text-slate-100">No Questions Evaluated Yet in This Session</h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Ask a question in AI Chat to calculate a real-time trust score and inspect its semantic similarity,
+              source reliability, graph consistency, and citation coverage breakdown here.
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-3 pt-1">
+            <button
+              onClick={() => navigate('/chat')}
+              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white text-xs font-semibold inline-flex items-center gap-2 transition-all"
+            >
+              <MessageSquare className="w-4 h-4" />
+              Open AI Chat
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => navigate('/evolution')}
+              className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center gap-2 transition-colors"
+            >
+              <Clock className="w-4 h-4 text-cyan-400" />
+              Evaluate Claim Trust
+            </button>
           </div>
         </div>
       )}
 
-      {/* Formula Explanation Section */}
-      <div className="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
+      {/* Scoring Methodology Section */}
+      <div className="glass-panel p-6 rounded-2xl border border-slate-800 space-y-5">
         <h3 className="font-bold text-sm text-slate-200 flex items-center gap-2">
           <Info className="w-4 h-4 text-indigo-400" />
-          Trust Engine Mathematical Formulation
+          How Trust &amp; Confidence Scoring Works
         </h3>
 
         <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 text-xs font-mono text-cyan-300 overflow-x-auto">
           <code>
-            Trust_Score = (0.4 × Semantic_Similarity) + (0.3 × Source_Reliability) + (0.2 × Graph_Consistency) + (0.1 × Citation_Coverage)
+            Answer Trust = (0.40 &times; Semantic Similarity) + (0.30 &times; Source Reliability) + (0.20 &times; Graph Consistency) + (0.10 &times; Citation Coverage)
           </code>
         </div>
 
@@ -121,28 +159,28 @@ export const TrustDashboard = () => {
             <h4 className="font-bold text-slate-200 mb-1 flex items-center gap-1.5">
               <Target className="w-4 h-4 text-cyan-400" /> 40% Semantic Similarity
             </h4>
-            <p>Measures dense vector cosine similarity between the user question and retrieved ChromaDB text chunks using SentenceTransformers.</p>
+            <p>Measures vector similarity between your question and the retrieved document chunks.</p>
           </div>
 
           <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800">
             <h4 className="font-bold text-slate-200 mb-1 flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-emerald-400" /> 30% Source Reliability
             </h4>
-            <p>Evaluates document authority, source file provenance, and ingestion metadata verification across all context chunks.</p>
+            <p>Verifies whether retrieved passages originate from known, documented source files.</p>
           </div>
 
           <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800">
             <h4 className="font-bold text-slate-200 mb-1 flex items-center gap-1.5">
               <GitMerge className="w-4 h-4 text-purple-400" /> 20% Graph Consistency
             </h4>
-            <p>Checks existence and path length of Neo4j entity-relation-entity triples connecting key terms in the generated answer.</p>
+            <p>Evaluates supporting entity-relationship connections found in the knowledge graph.</p>
           </div>
 
           <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800">
             <h4 className="font-bold text-slate-200 mb-1 flex items-center gap-1.5">
               <FileCheck className="w-4 h-4 text-amber-400" /> 10% Citation Coverage
             </h4>
-            <p>Calculates the percentage of claims in the generated LLM text that contain explicit inline citations pointing to original PDF chunks.</p>
+            <p>Checks whether the generated answer includes inline citations pointing back to source evidence.</p>
           </div>
         </div>
       </div>
