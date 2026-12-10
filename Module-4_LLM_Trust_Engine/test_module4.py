@@ -65,8 +65,8 @@ def test_trust_evaluator_formula():
     evaluator = TrustEvaluator()
     chunks = [{"hybrid_score": 0.8, "metadata": {"source_file": "doc1.pdf"}}]
     graph_ctx = {"nodes": [{"id": "N1"}], "edges": [{"source": "N1", "target": "N2"}]}
-    answer = "GraphRAG is a framework [Source 1: doc1.pdf]."
-    citations = [{"source_file": "doc1.pdf", "formatted_citation": "[Source 1: doc1.pdf]"}]
+    answer = "GraphRAG is a framework [Source: doc1.pdf]."
+    citations = [{"source_file": "doc1.pdf", "formatted_citation": "[Source: doc1.pdf]"}]
 
     eval_result = evaluator.evaluate_trust(chunks, graph_ctx, answer, citations)
     assert "trust_score" in eval_result
@@ -78,6 +78,22 @@ def test_trust_evaluator_formula():
     assert "source_reliability" in bd
     assert "graph_consistency" in bd
     assert "citation_coverage" in bd
+    assert bd["citation_coverage"] == 100.0
+
+    unverified = evaluator.evaluate_trust(
+        chunks,
+        graph_ctx,
+        "GraphRAG is a framework [Source: fabricated.pdf].",
+        citations
+    )
+    assert unverified["metric_breakdown"]["citation_coverage"] == 0.0
+    partial = evaluator.evaluate_trust(
+        chunks,
+        graph_ctx,
+        "One supported claim [Source: doc1.pdf]. Another unreferenced statement.",
+        citations
+    )
+    assert partial["metric_breakdown"]["citation_coverage"] == 50.0
 
     print("[PASSED] TrustEvaluator formula test")
 
@@ -99,11 +115,18 @@ def test_conflict_resolver():
     """Test conflict detection and resolution."""
     resolver = ConflictResolver()
     chunks = [
-        {"id": "c1", "document": "Feature X is enabled."},
-        {"id": "c2", "document": "Feature X is not supported."}
+        {"id": "c1", "document": "The service is available for document processing."},
+        {"id": "c2", "document": "The service is not available for document processing."}
     ]
     res = resolver.resolve_conflicts(chunks)
     assert res["conflict_detected"] is True
+    assert res["conflicting_pairs"]
+
+    unrelated = resolver.resolve_conflicts([
+        {"id": "c1", "document": "The payment system is available."},
+        {"id": "c2", "document": "The export service is not supported."}
+    ])
+    assert unrelated["conflict_detected"] is False
     print("[PASSED] ConflictResolver test")
 
 
@@ -115,6 +138,27 @@ def test_citation_generator():
     assert len(cits) == 1
     assert "sample.pdf" in cits[0]["formatted_citation"]
     print("[PASSED] CitationGenerator test")
+
+
+def test_citation_generator_page_and_inline_validation():
+    generator = CitationGenerator()
+    chunks = [{
+        "id": "chunk-1",
+        "metadata": {"filename": "guide.pdf", "page_number": 7}
+    }]
+    citations = generator.generate_citations(chunks)
+    answer = (
+        "Supported claim [Source: guide.pdf, Page: 7]. "
+        "Unsupported claim [Source: invented.pdf, Page: 99]."
+    )
+
+    validated = generator.validate_inline_citations(answer, chunks)
+
+    assert citations[0]["page_number"] == 7
+    assert citations[0]["formatted_citation"] == "[Source: guide.pdf, Page: 7]"
+    assert "[Source: guide.pdf, Page: 7]" in validated
+    assert "invented.pdf" not in validated
+    print("[PASSED] Citation page and validation test")
 
 
 def test_response_formatter():
@@ -143,6 +187,45 @@ def test_answer_generator_pipeline():
     print("[PASSED] AnswerGenerator Integration test")
 
 
+def test_answer_generator_repairs_or_abstains_without_verified_citations():
+    class OllamaStub:
+        def __init__(self, outputs):
+            self.outputs = outputs
+            self.calls = 0
+
+        def generate(self, *_args, **_kwargs):
+            output = self.outputs[self.calls]
+            self.calls += 1
+            return output
+
+    retrieval = {
+        "retrieved_chunks": [{
+            "id": "chunk-1",
+            "document": "A verified fact.",
+            "metadata": {"source_file": "guide.pdf", "page_number": 1},
+            "vector_score": 0.9,
+            "hybrid_score": 0.9,
+        }],
+        "graph_context": {"nodes": [], "edges": []},
+        "context_string": "[Source: guide.pdf, Page: 1]\nA verified fact.",
+        "prompt": {"full_prompt": "Question with evidence.", "system_prompt": ""},
+    }
+
+    ollama = OllamaStub(["A fact without citation.", "A fact. [Source: guide.pdf, Page: 1]"])
+    generator = AnswerGenerator(ollama_client=ollama, retriever_pipeline=object())
+    repaired = generator.generate_answer("Question?", retrieval_result=retrieval)
+    assert ollama.calls == 2
+    assert "[Source: guide.pdf, Page: 1]" in repaired["answer"]
+
+    ollama = OllamaStub(["Draft without citation.", "Still no citation."])
+    generator = AnswerGenerator(ollama_client=ollama, retriever_pipeline=object())
+    abstained = generator.generate_answer("Question?", retrieval_result=retrieval)
+    assert abstained["answer"] == (
+        "The uploaded documents do not contain sufficient information to answer this question."
+    )
+    print("[PASSED] Citation repair and abstention test")
+
+
 if __name__ == "__main__":
     print("\nRunning Module 4 Unit & Integration Tests...\n" + "=" * 50)
     test_ollama_client()
@@ -150,6 +233,8 @@ if __name__ == "__main__":
     test_source_ranker()
     test_conflict_resolver()
     test_citation_generator()
+    test_citation_generator_page_and_inline_validation()
     test_response_formatter()
     test_answer_generator_pipeline()
+    test_answer_generator_repairs_or_abstains_without_verified_citations()
     print("=" * 50 + "\nAll Module 4 Tests Passed Successfully!\n")

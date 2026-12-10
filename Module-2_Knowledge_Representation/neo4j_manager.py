@@ -62,7 +62,8 @@ class Neo4jManager:
         self,
         uri: str = Module2Config.NEO4J_URI,
         username: str = Module2Config.NEO4J_USERNAME,
-        password: str = Module2Config.NEO4J_PASSWORD
+        password: str = Module2Config.NEO4J_PASSWORD,
+        database: str = Module2Config.NEO4J_DATABASE
     ) -> None:
         """Initialize Neo4jManager with connection credentials.
 
@@ -70,13 +71,21 @@ class Neo4jManager:
             uri (str): Neo4j connection bolt URL.
             username (str): Username.
             password (str): Password.
+            database (str): Neo4j database name.
         """
         self.uri = uri
         self.username = username
         self.password = password
+        self.database = database
         self.driver = None
         self._fallback_mode = False
         self._init_connection()
+
+    def verify_connectivity(self) -> None:
+        """Verify connectivity through the initialized Neo4j driver."""
+        if self.driver is None or self._fallback_mode:
+            raise Neo4jConnectionError("Neo4j driver is unavailable.")
+        self.driver.verify_connectivity()
 
     def _init_connection(self) -> None:
         """Connect to Neo4j database and create initial indexes."""
@@ -84,12 +93,16 @@ class Neo4jManager:
             from neo4j import GraphDatabase
             logger.info(f"Connecting to Neo4j database at: {self.uri}")
             self.driver = GraphDatabase.driver(self.uri, auth=(self.username, self.password))
-            self.driver.verify_connectivity()
+            self.verify_connectivity()
             logger.info("Successfully connected to Neo4j.")
             self._create_indexes()
         except Exception as e:
-            logger.warning(f"Could not connect to Neo4j database ({e}). Operating in lightweight graph fallback mode.")
-            self._driver = None
+            logger.warning(
+                "Could not connect to Neo4j database (error type: %s). "
+                "Operating in lightweight graph fallback mode.",
+                type(e).__name__
+            )
+            self.driver = None
             self._fallback_mode = True
             self._init_fallback_graph()
 
@@ -109,12 +122,12 @@ class Neo4jManager:
             "CREATE INDEX IF NOT EXISTS FOR (e:Entity) ON (e.label)"
         ]
         try:
-            with self.driver.session() as session:
+            with self.driver.session(database=self.database) as session:
                 for q in index_queries:
                     session.run(q)
             logger.info("Neo4j constraints and indexes verified.")
         except Exception as e:
-            logger.warning(f"Failed to create Neo4j indexes: {e}")
+            logger.warning("Failed to create Neo4j indexes (error type: %s).", type(e).__name__)
 
     def batch_insert_graph_data(self, relationships_dict: Dict[str, List[Dict[str, Any]]]) -> None:
         """Insert nodes and relationships into Neo4j in batch transactions.
@@ -130,7 +143,7 @@ class Neo4jManager:
             return
 
         try:
-            with self.driver.session() as session:
+            with self.driver.session(database=self.database) as session:
                 # 1. Batch Insert CONTAINS (Document -> Chunk)
                 contains_list = relationships_dict.get("CONTAINS", [])
                 if contains_list:
@@ -191,8 +204,10 @@ class Neo4jManager:
 
             logger.info("Successfully completed Neo4j batch insertion.")
         except Exception as e:
-            logger.error(f"Neo4j batch insertion error: {e}")
-            raise Neo4jConnectionError(f"Neo4j batch execution error: {e}") from e
+            logger.error("Neo4j batch insertion error (error type: %s).", type(e).__name__)
+            raise Neo4jConnectionError(
+                f"Neo4j batch execution failed (error type: {type(e).__name__})."
+            ) from e
 
     def query_subgraph(self, entity_names: List[str], max_depth: int = 2) -> Dict[str, Any]:
         """Retrieve 1-hop and 2-hop subgraphs for given entities.
@@ -217,7 +232,7 @@ class Neo4jManager:
         LIMIT 50
         """
         try:
-            with self.driver.session() as session:
+            with self.driver.session(database=self.database) as session:
                 result = session.run(query, entity_names=entity_names)
                 nodes = []
                 edges = []

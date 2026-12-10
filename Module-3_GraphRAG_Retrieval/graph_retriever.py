@@ -109,7 +109,7 @@ class GraphRetriever:
             return {"entities": [], "subgraph": {"nodes": [], "edges": []}, "chunk_scores": {}}
 
         try:
-            logger.info(f"Executing graph search for query: '{query}'")
+            logger.info("Executing graph search (query_length=%s).", len(query))
 
             # 1. Extract query entities & keywords
             if self.entity_extractor is not None:

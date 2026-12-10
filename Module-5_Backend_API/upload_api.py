@@ -7,6 +7,7 @@ Purpose: APIRouter for PDF document upload, indexed document listing, and automa
 import os
 import shutil
 import importlib
+import uuid
 from pathlib import Path
 from fastapi import APIRouter, UploadFile, File, HTTPException
 import logging
@@ -19,6 +20,13 @@ except (ImportError, ValueError):
 
 router = APIRouter(tags=["Document Ingestion"])
 logger = logging.getLogger("backend_logger")
+
+
+def _unique_upload_path(pdf_dir: Path, filename: str) -> Path:
+    target_path = pdf_dir / filename
+    while target_path.exists():
+        target_path = pdf_dir / f"{Path(filename).stem}_{uuid.uuid4().hex}{Path(filename).suffix}"
+    return target_path
 
 
 @router.get("/documents")
@@ -63,8 +71,8 @@ async def upload_pdf_document(file: UploadFile = File(...)) -> UploadResponse:
         pdf_dir = base_dir / "data" / "pdfs"
         os.makedirs(pdf_dir, exist_ok=True)
 
-        target_file_path = pdf_dir / safe_filename
-        logger.info(f"Saving uploaded PDF to: {target_file_path}")
+        target_file_path = _unique_upload_path(pdf_dir, safe_filename)
+        safe_filename = target_file_path.name
 
         with open(target_file_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
@@ -81,8 +89,10 @@ async def upload_pdf_document(file: UploadFile = File(...)) -> UploadResponse:
         chunks = processed_doc.get("chunks", [])
 
         logger.info(
-            f"Upload extraction summary -> filename='{safe_filename}', document_id='{doc_id}', "
-            f"extracted_text_length={extracted_chars}, chunks_created={len(chunks)}"
+            "Upload extraction summary (document_id=%s, extracted_text_length=%s, chunks_created=%s).",
+            doc_id,
+            extracted_chars,
+            len(chunks)
         )
 
         if extracted_chars == 0 or not chunks:
@@ -106,9 +116,11 @@ async def upload_pdf_document(file: UploadFile = File(...)) -> UploadResponse:
         collection_name = graph_summary.get("collection_name", "graphrag_chunks")
 
         logger.info(
-            f"Upload indexing summary -> filename='{safe_filename}', document_id='{doc_id}', "
-            f"collection='{collection_name}', embeddings_generated={embeddings_generated}, "
-            f"chunks_stored={chunks_stored}"
+            "Upload indexing summary (document_id=%s, collection=%s, embeddings_generated=%s, chunks_stored=%s).",
+            doc_id,
+            collection_name,
+            embeddings_generated,
+            chunks_stored
         )
 
         if graph_summary.get("status") != "success" or chunks_stored <= 0:
@@ -129,5 +141,5 @@ async def upload_pdf_document(file: UploadFile = File(...)) -> UploadResponse:
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Failed to process uploaded file {safe_filename}: {e}")
-        raise HTTPException(status_code=500, detail=f"Document processing failed: {str(e)}")
+        logger.error("Failed to process uploaded PDF (error type: %s).", type(e).__name__)
+        raise HTTPException(status_code=500, detail="Document processing failed.")

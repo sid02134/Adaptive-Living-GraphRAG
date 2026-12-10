@@ -131,18 +131,20 @@ class GraphBuilder:
             total_embeddings += len(embeddings)
             logger.info(f"Generated {len(embeddings)} embeddings for '{doc_name}'.")
 
-            # 2. Build Metadatas & IDs (remove previous chunks for same filename to avoid stale duplicates)
-            self.chroma_manager.delete_by_source(doc_name)
-            metadatas = [
-                {
+            # 2. Build Metadatas & IDs without deleting previously indexed document chunks.
+            chunk_pages = doc.get("chunk_pages") or []
+            metadatas = []
+            for i, chunk_text in enumerate(chunks):
+                metadata = {
                     "document_id": doc_id,
                     "filename": doc_name,
                     "source_file": doc_name,
                     "chunk_index": i,
                     "character_count": len(chunk_text)
                 }
-                for i, chunk_text in enumerate(chunks)
-            ]
+                if i < len(chunk_pages) and isinstance(chunk_pages[i], int):
+                    metadata["page_number"] = chunk_pages[i]
+                metadatas.append(metadata)
             chunk_ids = [f"{doc_id}_chunk_{i}" for i in range(len(chunks))]
 
             # 3. Store Vectors in ChromaDB

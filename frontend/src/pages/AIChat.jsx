@@ -12,18 +12,10 @@ export const AIChat = () => {
     uploadedDocuments,
     selectedDocument,
     setSelectedDocument,
+    chatMessages,
+    setChatMessages,
   } = useApp();
 
-  const [messages, setMessages] = useState([
-    {
-      id: 'welcome-msg',
-      sender: 'bot',
-      isWelcome: true,
-      answer:
-        'Hi! Select an uploaded PDF above (or search across all your documents) and ask me anything—summaries, explanations in simple language, methodology, findings, or follow-up questions.',
-      citations: [],
-    },
-  ]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -35,24 +27,29 @@ export const AIChat = () => {
 
   useEffect(() => {
     scrollToBottom();
-  }, [messages, loading]);
+  }, [chatMessages, loading]);
 
   const handleSendMessage = async (queryText, topK, alpha) => {
+    const activeDocumentId = selectedDocument?.document_id || null;
+    const activeFilename = selectedDocument?.filename || null;
+    const activeDocumentKey = activeDocumentId || activeFilename;
     const userMsg = {
       id: `user-${Date.now()}`,
       sender: 'user',
       text: queryText,
+      document_id: activeDocumentId,
+      filename: activeFilename,
     };
 
-    const recentHistory = messages
-      .filter((m) => !m.isWelcome)
+    const recentHistory = chatMessages
+      .filter((m) => !m.isWelcome && (m.document_id || m.filename || null) === activeDocumentKey)
       .slice(-6)
       .map((m) => ({
         role: m.sender === 'user' ? 'user' : 'assistant',
         content: m.sender === 'user' ? m.text : m.answer || '',
       }));
 
-    setMessages((prev) => [...prev, userMsg]);
+    setChatMessages((prev) => [...prev, userMsg]);
     setLoading(true);
     setError(null);
 
@@ -78,10 +75,13 @@ export const AIChat = () => {
         trust_breakdown: response.trust_breakdown,
         citations: response.citations || [],
         sources: response.sources || [],
+        conflict_resolution: response.conflict_resolution || {},
         processing_time_ms: response.processing_time_ms,
+        document_id: activeDocumentId,
+        filename: activeFilename,
       };
 
-      setMessages((prev) => [...prev, botMsg]);
+      setChatMessages((prev) => [...prev, botMsg]);
       // Keep Trust Evaluation & Knowledge Insights updated internally without cluttering chat
       recordQueryResult(botMsg);
     } catch (err) {
@@ -92,7 +92,7 @@ export const AIChat = () => {
   };
 
   const handleClearChat = () => {
-    setMessages([
+    setChatMessages([
       {
         id: 'welcome-msg',
         sender: 'bot',
@@ -164,7 +164,7 @@ export const AIChat = () => {
 
       {/* Messages Thread Container */}
       <div className="flex-1 overflow-y-auto py-4 px-1 space-y-2">
-        {messages.map((msg) => (
+        {chatMessages.map((msg) => (
           <ChatMessage key={msg.id} message={msg} />
         ))}
 

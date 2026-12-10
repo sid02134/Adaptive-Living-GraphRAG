@@ -4,6 +4,7 @@ File: conflict_resolution.py
 Purpose: Identify and resolve conflicting statements across source chunks.
 """
 
+import re
 from typing import List, Dict, Any
 from pathlib import Path
 try:
@@ -19,6 +20,20 @@ except (ImportError, AttributeError):
 
 class ConflictResolver:
     """Detects contradicting claims across chunks using entity overlap and statement heuristics."""
+
+    _negation_pattern = re.compile(r"\b(?:not|no|never|cannot|can't|isn't|aren't|doesn't|don't|without)\b")
+    _stop_words = {
+        "the", "and", "for", "are", "was", "were", "has", "have", "had", "with",
+        "from", "this", "that", "into", "can", "will", "its", "their", "they",
+        "not", "no", "never", "cannot", "without", "does", "doesn't", "don't",
+        "is", "isn't", "a", "an", "of", "to", "in", "on", "by", "as", "or"
+    }
+
+    def _content_terms(self, text: str) -> set:
+        return {
+            term for term in re.findall(r"[a-z0-9]+", text.lower())
+            if len(term) > 2 and term not in self._stop_words
+        }
 
     def resolve_conflicts(self, chunks: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Detect and log potential conflicts among context chunks.
@@ -36,28 +51,43 @@ class ConflictResolver:
                 "resolution_notes": "Single or no chunk context. No cross-document conflicts detected."
             }
 
-        negative_terms = {"not", "no", "never", "unlike", "deprecated", "cannot", "does not"}
-        negated_chunks = []
-        affirmative_chunks = []
+        negated_chunks = [
+            c.get("id") for c in chunks
+            if self._negation_pattern.search(c.get("document", ""))
+        ]
+        affirmative_chunks = [
+            c.get("id") for c in chunks
+            if not self._negation_pattern.search(c.get("document", ""))
+        ]
+        conflicting_pairs = []
 
-        for c in chunks:
-            text = c.get("document", "").lower()
-            if any(term in text for term in negative_terms):
-                negated_chunks.append(c.get("id"))
-            else:
-                affirmative_chunks.append(c.get("id"))
+        for index, left in enumerate(chunks):
+            left_text = left.get("document", "")
+            left_negated = bool(self._negation_pattern.search(left_text))
+            left_terms = self._content_terms(left_text)
+            for right in chunks[index + 1:]:
+                right_text = right.get("document", "")
+                if left_negated == bool(self._negation_pattern.search(right_text)):
+                    continue
+                shared_terms = left_terms & self._content_terms(right_text)
+                if len(shared_terms) >= 2:
+                    conflicting_pairs.append({
+                        "chunks": [left.get("id"), right.get("id")],
+                        "shared_terms": sorted(shared_terms)
+                    })
 
-        has_conflict = len(negated_chunks) > 0 and len(affirmative_chunks) > 0
+        has_conflict = bool(conflicting_pairs)
 
         notes = (
-            "Cross-document conflict detected between affirmative and negated claims. "
-            "Prioritized higher hybrid trust score source." if has_conflict else
-            "All retrieved source chunks show consistent non-contradictory claims."
+            "Potential contradiction found between lexically overlapping passages with opposite polarity; "
+            "both sources are preserved for review." if has_conflict else
+            "No polarity conflict was found by the lexical overlap check."
         )
 
         trust_logger.info(f"Conflict resolution analysis: conflict={has_conflict}")
         return {
             "conflict_detected": has_conflict,
+            "conflicting_pairs": conflicting_pairs,
             "negated_chunks": negated_chunks,
             "affirmative_chunks": affirmative_chunks,
             "resolution_notes": notes

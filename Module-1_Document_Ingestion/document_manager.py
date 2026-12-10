@@ -30,8 +30,18 @@ class DocumentManager:
         """Load, clean, and chunk a single PDF file without re-reading the entire folder."""
         document = self.loader.load_single_pdf(pdf_path)
         raw_text = document.get("text", "") or ""
-        cleaned_text = self.cleaner.clean(raw_text) if raw_text.strip() else ""
-        chunks = self.chunker.split_text(cleaned_text) if cleaned_text else []
+        pages = document.get("pages") or [{"page_number": None, "text": raw_text}]
+        cleaned_pages = [
+            {
+                "page_number": page.get("page_number"),
+                "text": self.cleaner.clean(page.get("text", ""))
+            }
+            for page in pages
+            if page.get("text", "").strip()
+        ]
+        cleaned_text = "\n".join(page["text"] for page in cleaned_pages)
+        page_chunks = self.chunker.split_pages(cleaned_pages)
+        chunks = [item["text"] for item in page_chunks]
         doc_id = document_id or f"doc_{uuid.uuid4().hex[:10]}"
 
         return {
@@ -41,6 +51,7 @@ class DocumentManager:
             "raw_char_count": len(raw_text),
             "cleaned_char_count": len(cleaned_text),
             "chunks": chunks,
+            "chunk_pages": [item["page_number"] for item in page_chunks],
         }
 
     def process_documents(self):
@@ -50,15 +61,22 @@ class DocumentManager:
         processed_documents = []
 
         for document in documents:
-
-            cleaned_text = self.cleaner.clean(document["text"])
-
-            chunks = self.chunker.split_text(cleaned_text)
+            pages = document.get("pages") or [{"page_number": None, "text": document["text"]}]
+            cleaned_pages = [
+                {
+                    "page_number": page.get("page_number"),
+                    "text": self.cleaner.clean(page.get("text", ""))
+                }
+                for page in pages
+                if page.get("text", "").strip()
+            ]
+            page_chunks = self.chunker.split_pages(cleaned_pages)
 
             processed_documents.append(
                 {
                     "filename": document["filename"],
-                    "chunks": chunks
+                    "chunks": [item["text"] for item in page_chunks],
+                    "chunk_pages": [item["page_number"] for item in page_chunks],
                 }
             )
 

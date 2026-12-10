@@ -88,8 +88,9 @@ class GraphRAGRetriever:
             Dict[str, Any]: Complete retrieval result containing query, chunks, graph_context, context, prompt.
         """
         logger.info(
-            f"Running GraphRAG retrieval pipeline for query='{query}' "
-            f"(document_id={document_id}, filename={filename})"
+            "Running GraphRAG retrieval pipeline (query_length=%s, document_filter=%s).",
+            len(query),
+            bool(document_id or filename)
         )
 
         # 1. Execute Hybrid Search

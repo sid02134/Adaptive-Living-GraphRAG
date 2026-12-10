@@ -55,6 +55,68 @@ def test_text_chunker():
     print("[PASSED] TextChunker unit test")
 
 
+def test_text_chunker_preserves_page_metadata():
+    chunker = TextChunker(chunk_size=30, chunk_overlap=0)
+    pages = [
+        {"page_number": 2, "text": "Page two has a short piece of content."},
+        {"page_number": 3, "text": "Page three has another separate piece."},
+    ]
+
+    chunks = chunker.split_pages(pages)
+
+    assert chunks
+    assert all(chunk["page_number"] in (2, 3) for chunk in chunks)
+    assert {chunk["page_number"] for chunk in chunks} == {2, 3}
+    print("[PASSED] TextChunker page metadata test")
+
+
+def test_pdf_loader_preserves_page_numbers(tmp_path, monkeypatch):
+    class FakePage:
+        def __init__(self, text):
+            self.text = text
+
+        def extract_text(self):
+            return self.text
+
+    class FakePdf:
+        pages = [FakePage("First page."), FakePage(None), FakePage("Third page.")]
+
+    pdf_path = tmp_path / "paged.pdf"
+    pdf_path.write_bytes(b"test")
+    pdf_loader_module = importlib.import_module("Module-1_Document_Ingestion.pdf_loader")
+    monkeypatch.setattr(pdf_loader_module, "PdfReader", lambda _: FakePdf())
+
+    document = PDFLoader(tmp_path).load_single_pdf(pdf_path)
+
+    assert [page["page_number"] for page in document["pages"]] == [1, 2, 3]
+    assert document["pages"][1]["text"] == ""
+    assert document["text"] == "First page.\nThird page.\n"
+    print("[PASSED] PDFLoader page metadata test")
+
+
+def test_document_manager_keeps_chunk_page_mapping():
+    manager = DocumentManager()
+
+    class FakeLoader:
+        def load_single_pdf(self, _):
+            return {
+                "filename": "paged.pdf",
+                "text": "First page text.\nSecond page text.",
+                "page_count": 2,
+                "pages": [
+                    {"page_number": 1, "text": "First page text."},
+                    {"page_number": 2, "text": "Second page text."},
+                ],
+            }
+
+    manager.loader = FakeLoader()
+    processed = manager.process_single_document("unused.pdf")
+
+    assert len(processed["chunks"]) == len(processed["chunk_pages"])
+    assert processed["chunk_pages"] == [1, 2]
+    print("[PASSED] DocumentManager chunk page mapping test")
+
+
 def test_pdf_loader_empty():
     """Test PDFLoader on empty folder."""
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -76,6 +138,9 @@ if __name__ == "__main__":
     print("\nRunning Module 1 Unit & Integration Tests...\n" + "=" * 50)
     test_text_cleaner()
     test_text_chunker()
+    test_text_chunker_preserves_page_metadata()
+    test_pdf_loader_preserves_page_numbers()
+    test_document_manager_keeps_chunk_page_mapping()
     test_pdf_loader_empty()
     test_document_manager_pipeline()
     print("=" * 50 + "\nAll Module 1 Tests Passed Successfully!\n")

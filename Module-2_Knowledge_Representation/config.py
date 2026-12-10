@@ -7,6 +7,10 @@ Purpose: Centralized configuration settings for Module 2.
 import os
 from pathlib import Path
 from typing import Dict, Any
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
 
 
 class Module2Config:
@@ -22,11 +26,12 @@ class Module2Config:
         NEO4J_URI (str): Neo4j database bolt URI.
         NEO4J_USERNAME (str): Neo4j database username.
         NEO4J_PASSWORD (str): Neo4j database password.
+        NEO4J_DATABASE (str): Neo4j database name.
         SPACY_MODEL (str): spaCy NLP pipeline model name.
         BATCH_SIZE (int): Batch size for database and embedding operations.
     """
 
-    BASE_DIR: Path = Path(__file__).resolve().parent.parent
+    BASE_DIR: Path = BASE_DIR
     LOG_DIR: Path = BASE_DIR / "logs"
     GRAPH_LOG_FILE: Path = LOG_DIR / "graph.log"
 
@@ -41,6 +46,7 @@ class Module2Config:
     NEO4J_URI: str = os.getenv("NEO4J_URI", "bolt://localhost:7687")
     NEO4J_USERNAME: str = os.getenv("NEO4J_USERNAME", "neo4j")
     NEO4J_PASSWORD: str = os.getenv("NEO4J_PASSWORD", "password")
+    NEO4J_DATABASE: str = os.getenv("NEO4J_DATABASE", "neo4j")
 
     # NLP / Entity Extraction Settings
     SPACY_MODEL: str = os.getenv("SPACY_MODEL", "en_core_web_sm")
@@ -60,6 +66,7 @@ class Module2Config:
             "COLLECTION_NAME": cls.COLLECTION_NAME,
             "EMBEDDING_MODEL_NAME": cls.EMBEDDING_MODEL_NAME,
             "NEO4J_URI": cls.NEO4J_URI,
+            "NEO4J_DATABASE": cls.NEO4J_DATABASE,
             "SPACY_MODEL": cls.SPACY_MODEL,
             "BATCH_SIZE": cls.BATCH_SIZE,
         }

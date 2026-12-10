@@ -74,9 +74,11 @@ class ContextBuilder:
                 for idx, chunk in enumerate(chunks, start=1):
                     meta = chunk.get("metadata", {}) or {}
                     doc_name = meta.get("filename") or meta.get("source_file", "unknown_source.pdf")
+                    page_number = meta.get("page_number")
                     text = chunk.get("document", "").strip()
 
-                    lines.append(f"[Source: {doc_name}]")
+                    page_label = f", Page: {page_number}" if isinstance(page_number, int) else ""
+                    lines.append(f"[Source: {doc_name}{page_label}]")
                     lines.append(f"{text}\n")
 
             # Append Graph Subgraph Knowledge only when real entities/triplets exist

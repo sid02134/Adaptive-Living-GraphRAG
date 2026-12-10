@@ -96,27 +96,36 @@ class VectorRetriever:
         query: str,
         chat_history: Optional[List[Dict[str, str]]] = None
     ) -> str:
-        """Enrich short or pronoun-based follow-up queries with recent user context."""
+        """Add bounded conversation context to referential follow-up retrieval queries."""
         if not chat_history:
             return query
 
         q_lower = query.lower().strip()
         follow_up_markers = (
             "it", "this", "that", "they", "them", "those", "these",
+            "its", "their", "former", "latter", "first", "second",
             "more", "simpler", "simple", "explain again", "elaborate",
-            "what about", "how about", "why", "example", "step"
+            "what about", "how about", "why", "example", "step",
+            "and the", "also explain"
         )
-        is_short = len(query.split()) <= 7
-        has_marker = any(f" {m}" in f" {q_lower} " for m in follow_up_markers)
+        has_marker = any(
+            f" {marker}" in f" {q_lower} " or q_lower.startswith(marker)
+            for marker in follow_up_markers
+        )
 
-        if is_short or has_marker:
-            prev_user_msgs = [
-                str(m.get("content", "")).strip()
-                for m in chat_history
-                if m.get("role") == "user" and str(m.get("content", "")).strip()
-            ]
-            if prev_user_msgs:
-                return f"{prev_user_msgs[-1]} {query}"
+        if has_marker:
+            recent_turns = []
+            for turn in chat_history[-4:]:
+                role = "Assistant" if turn.get("role") == "assistant" else "User"
+                content = str(turn.get("content", "")).strip()
+                if content:
+                    recent_turns.append(f"{role}: {content[:600]}")
+            if recent_turns:
+                return (
+                    "Conversation context:\n"
+                    + "\n".join(recent_turns)
+                    + f"\nCurrent question: {query}"
+                )
         return query
 
     def _is_reference_noise(self, text: str) -> bool:
@@ -158,8 +167,13 @@ class VectorRetriever:
             collection_name = getattr(self.chroma_manager, "collection_name", "unknown")
             search_query = self._build_search_query(query, chat_history)
             logger.info(
-                f"Executing vector search for query='{query}' (search_query='{search_query}', top_k={top_k}, "
-                f"collection='{collection_name}', document_id={document_id}, filename={filename})"
+                "Executing vector search (query_length=%s, search_query_length=%s, top_k=%s, "
+                "collection=%s, document_filter=%s)",
+                len(query),
+                len(search_query),
+                top_k,
+                collection_name,
+                bool(document_id or filename)
             )
             if self.embedding_generator is not None:
                 query_vector = self.embedding_generator.generate_single_embedding(search_query)
@@ -222,16 +236,10 @@ class VectorRetriever:
                 for r in results:
                     r["vector_score"] = r.get("similarity_score", 0.5)
 
-                chunk_debug = [
-                    {
-                        "id": r.get("id"),
-                        "source": (r.get("metadata") or {}).get("source_file"),
-                        "score": round(float(r.get("vector_score", 0.0)), 4),
-                    }
-                    for r in results
-                ]
                 logger.info(
-                    f"Vector search retrieved {len(results)} chunk(s) from '{collection_name}': {chunk_debug}"
+                    "Vector search retrieved %s chunk(s) from '%s'.",
+                    len(results),
+                    collection_name
                 )
                 return results
             else:

@@ -126,6 +126,60 @@ def test_graph_builder_integration():
     print("[PASSED] GraphBuilder Integration test")
 
 
+def test_graph_builder_preserves_page_metadata_without_deleting_source():
+    builder = GraphBuilder.__new__(GraphBuilder)
+    builder.embedding_generator = type(
+        "EmbeddingStub", (), {"generate_embeddings": lambda _, chunks: [[0.0] * 384 for _ in chunks]}
+    )()
+
+    class ChromaStub:
+        collection_name = "test"
+
+        def add_chunks(self, chunks, embeddings, metadatas, ids):
+            self.metadatas = metadatas
+            return ids
+
+    class EntityStub:
+        def extract_entities(self, _):
+            return []
+
+        def extract_keywords(self, _):
+            return []
+
+        def extract_topics(self, _):
+            return []
+
+    class RelationshipStub:
+        def build_chunk_relationships(self, **_):
+            return {
+                "CONTAINS": [],
+                "MENTIONS": [],
+                "RELATED_TO": [],
+                "BELONGS_TO": [],
+                "HAS_KEYWORD": [],
+            }
+
+    class Neo4jStub:
+        def batch_insert_graph_data(self, _):
+            return None
+
+    builder.chroma_manager = ChromaStub()
+    builder.entity_extractor = EntityStub()
+    builder.relationship_builder = RelationshipStub()
+    builder.neo4j_manager = Neo4jStub()
+
+    summary = builder.build_knowledge_graph([{
+        "filename": "page-test.pdf",
+        "document_id": "page-test",
+        "chunks": ["Evidence from page five."],
+        "chunk_pages": [5],
+    }])
+
+    assert summary["status"] == "success"
+    assert builder.chroma_manager.metadatas[0]["page_number"] == 5
+    print("[PASSED] GraphBuilder page metadata and preservation test")
+
+
 if __name__ == "__main__":
     print("\nRunning Module 2 Unit & Integration Tests...\n" + "=" * 50)
     test_embedding_generator()
@@ -133,4 +187,5 @@ if __name__ == "__main__":
     test_entity_extractor()
     test_relationship_builder()
     test_graph_builder_integration()
+    test_graph_builder_preserves_page_metadata_without_deleting_source()
     print("=" * 50 + "\nAll Module 2 Tests Passed Successfully!\n")

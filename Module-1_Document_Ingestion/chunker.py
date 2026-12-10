@@ -20,6 +20,22 @@ class TextChunker:
 
         return self.splitter.split_text(text)
 
+    def split_pages(self, pages):
+        page_chunks = []
+        for page in pages:
+            text = page.get("text", "")
+            if not text:
+                continue
+            page_number = page.get("page_number")
+            page_chunks.extend(
+                {
+                    "text": chunk,
+                    "page_number": page_number
+                }
+                for chunk in self.splitter.split_text(text)
+            )
+        return page_chunks
+
 
 if __name__ == "__main__":
 

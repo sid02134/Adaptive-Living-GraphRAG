@@ -4,6 +4,8 @@ File: hybrid_retriever.py
 Purpose: Perform weighted hybrid score fusion combining vector search and graph search.
 """
 
+import math
+import re
 import sys
 from typing import List, Dict, Any, Optional
 from pathlib import Path
@@ -87,6 +89,41 @@ class HybridRetriever:
             unique.append(item)
         return unique
 
+    def _bm25_scores(self, query: str, chunks: List[Dict[str, Any]]) -> Dict[str, float]:
+        """Score the retrieved candidate set lexically using BM25."""
+        query_terms = set(re.findall(r"\w+", query.lower()))
+        tokenized = [
+            re.findall(r"\w+", str(chunk.get("document", "")).lower())
+            for chunk in chunks
+        ]
+        if not query_terms or not tokenized:
+            return {}
+
+        doc_frequency = {
+            term: sum(1 for tokens in tokenized if term in set(tokens))
+            for term in query_terms
+        }
+        average_length = sum(map(len, tokenized)) / len(tokenized) or 1.0
+        scores = {}
+        for chunk, tokens in zip(chunks, tokenized):
+            term_frequencies = {term: tokens.count(term) for term in query_terms}
+            score = 0.0
+            for term, frequency in term_frequencies.items():
+                if frequency == 0:
+                    continue
+                frequency_in_docs = doc_frequency[term]
+                inverse_frequency = math.log(
+                    1 + (len(tokenized) - frequency_in_docs + 0.5) / (frequency_in_docs + 0.5)
+                )
+                denominator = frequency + 1.5 * (1 - 0.75 + 0.75 * len(tokens) / average_length)
+                score += inverse_frequency * frequency * 2.5 / denominator
+            scores[chunk["id"]] = score
+
+        maximum = max(scores.values(), default=0.0)
+        if maximum > 0:
+            scores = {chunk_id: score / maximum for chunk_id, score in scores.items()}
+        return scores
+
     def retrieve(
         self,
         query: str,
@@ -113,8 +150,11 @@ class HybridRetriever:
         has_doc_filter = bool(document_id or filename)
         effective_top_k = max(top_k, 10) if has_doc_filter else top_k
         logger.info(
-            f"Executing hybrid retrieval for query: '{query}' (top_k={effective_top_k}, alpha={effective_alpha}, "
-            f"document_id={document_id}, filename={filename})"
+            "Executing hybrid retrieval (query_length=%s, top_k=%s, alpha=%s, document_filter=%s)",
+            len(query),
+            effective_top_k,
+            effective_alpha,
+            has_doc_filter
         )
 
         # 1. Execute Vector & Graph Retrievals
@@ -149,12 +189,15 @@ class HybridRetriever:
 
         # 3. Calculate Hybrid Score for each chunk
         combined_chunks = list(chunk_map.values())
+        bm25_scores = self._bm25_scores(query, combined_chunks)
         for item in combined_chunks:
             v_s = item["vector_score"]
             g_s = item["graph_score"]
-            # Hybrid Formula
-            h_s = (effective_alpha * v_s) + ((1.0 - effective_alpha) * g_s)
+            graph_vector_score = (effective_alpha * v_s) + ((1.0 - effective_alpha) * g_s)
+            lexical_score = bm25_scores.get(item["id"], 0.0)
+            h_s = (0.85 * graph_vector_score) + (0.15 * lexical_score)
             item["hybrid_score"] = round(float(h_s), 4)
+            item["bm25_score"] = round(float(lexical_score), 4)
 
         # 4. Re-rank, deduplicate, and order document chunks cleanly
         combined_chunks.sort(key=lambda x: x["hybrid_score"], reverse=True)
@@ -166,8 +209,8 @@ class HybridRetriever:
             top_chunks.sort(key=lambda x: int((x.get("metadata") or {}).get("chunk_index", 0)))
 
         logger.info(
-            f"Hybrid retrieval completed. Selected {len(top_chunks)} chunk(s): "
-            f"{[(c['id'], (c.get('metadata') or {}).get('source_file'), c['hybrid_score']) for c in top_chunks]}"
+            "Hybrid retrieval completed. Selected %s chunk(s).",
+            len(top_chunks)
         )
         return {
             "query": query,

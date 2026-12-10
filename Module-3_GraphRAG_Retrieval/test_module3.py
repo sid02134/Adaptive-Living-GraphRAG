@@ -89,6 +89,65 @@ def test_context_builder():
     print("[PASSED] ContextBuilder test")
 
 
+def test_context_builder_includes_page_reference():
+    context = ContextBuilder().build_context({
+        "chunks": [{
+            "document": "Page-specific evidence.",
+            "metadata": {"source_file": "guide.pdf", "page_number": 4}
+        }]
+    })
+
+    assert "[Source: guide.pdf, Page: 4]" in context
+    print("[PASSED] ContextBuilder page citation test")
+
+
+def test_followup_search_uses_bounded_conversation_context():
+    retriever = VectorRetriever.__new__(VectorRetriever)
+    history = [
+        {"role": "user", "content": "Explain machine learning."},
+        {"role": "assistant", "content": "Machine learning has supervised and unsupervised types."}
+    ]
+
+    followup = retriever._build_search_query("Explain the second type.", history)
+    standalone = retriever._build_search_query("Define entropy.", history)
+
+    assert "Machine learning" in followup
+    assert "supervised and unsupervised" in followup
+    assert "Explain the second type." in followup
+    assert standalone == "Define entropy."
+    print("[PASSED] Follow-up search context test")
+
+
+def test_hybrid_retriever_bm25_reranks_exact_keyword_match():
+    class VectorStub:
+        def retrieve(self, *_args, **_kwargs):
+            return [
+                {
+                    "id": "semantic",
+                    "document": "A general discussion of the topic.",
+                    "metadata": {"source_file": "guide.pdf"},
+                    "similarity_score": 0.9,
+                },
+                {
+                    "id": "lexical",
+                    "document": "Neural networks have multiple processing layers.",
+                    "metadata": {"source_file": "guide.pdf"},
+                    "similarity_score": 0.8,
+                },
+            ]
+
+    class GraphStub:
+        def retrieve(self, *_args, **_kwargs):
+            return {"chunk_scores": {}, "subgraph": {"nodes": [], "edges": []}}
+
+    retriever = HybridRetriever(vector_retriever=VectorStub(), graph_retriever=GraphStub())
+    result = retriever.retrieve("neural networks", top_k=2, alpha=1.0)
+
+    assert result["chunks"][0]["id"] == "lexical"
+    assert result["chunks"][0]["bm25_score"] == 1.0
+    print("[PASSED] BM25 candidate reranking test")
+
+
 def test_prompt_builder():
     """Test Llama 3 prompt assembly."""
     pb = PromptBuilder()
@@ -115,6 +174,9 @@ if __name__ == "__main__":
     test_graph_retriever()
     test_hybrid_retriever()
     test_context_builder()
+    test_context_builder_includes_page_reference()
+    test_followup_search_uses_bounded_conversation_context()
+    test_hybrid_retriever_bm25_reranks_exact_keyword_match()
     test_prompt_builder()
     test_graphrag_retriever_pipeline()
     print("=" * 50 + "\nAll Module 3 Tests Passed Successfully!\n")

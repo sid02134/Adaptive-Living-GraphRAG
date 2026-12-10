@@ -3,6 +3,15 @@ import { getIndexedDocuments } from '../services/documentService';
 
 const AppContext = createContext();
 
+const createWelcomeMessage = () => ({
+  id: 'welcome-msg',
+  sender: 'bot',
+  isWelcome: true,
+  answer:
+    'Hi! Select an uploaded PDF above (or search across all your documents) and ask me anything—summaries, explanations in simple language, methodology, findings, or follow-up questions.',
+  citations: [],
+});
+
 export const AppProvider = ({ children }) => {
   // User-facing retrieval & answer preferences
   const [settings, setSettings] = useState({
@@ -19,6 +28,7 @@ export const AppProvider = ({ children }) => {
 
   // Real AI Chat query evaluations recorded during the current session
   const [queryHistory, setQueryHistory] = useState([]);
+  const [chatMessages, setChatMessages] = useState([createWelcomeMessage()]);
 
   const refreshDocuments = useCallback(async () => {
     try {
@@ -93,6 +103,8 @@ export const AppProvider = ({ children }) => {
         addDocument,
         selectedDocument,
         setSelectedDocument,
+        chatMessages,
+        setChatMessages,
         queryHistory,
         recordQueryResult,
       }}

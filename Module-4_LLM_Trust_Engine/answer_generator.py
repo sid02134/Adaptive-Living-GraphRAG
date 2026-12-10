@@ -117,7 +117,9 @@ class AnswerGenerator:
         """
         start_time = time.time()
         llm_logger.info(
-            f"Generating answer for query: '{query}' (document_id={document_id}, filename={filename})"
+            "Generating answer (query_length=%s, document_filter=%s).",
+            len(query),
+            bool(document_id or filename)
         )
 
         # 1. Obtain Retrieval Results (Run Module 3 if not provided)
@@ -148,18 +150,11 @@ class AnswerGenerator:
         full_prompt = prompt_data.get("full_prompt", query)
         system_prompt = prompt_data.get("system_prompt", "")
 
-        chunk_log_summary = [
-            {
-                "chunk_id": c.get("id"),
-                "filename": (c.get("metadata") or {}).get("filename") or (c.get("metadata") or {}).get("source_file"),
-                "document_id": (c.get("metadata") or {}).get("document_id"),
-                "similarity": round(float(c.get("vector_score", c.get("hybrid_score", 0.0))), 4),
-            }
-            for c in chunks
-        ]
         llm_logger.info(
-            f"Retrieved {len(chunks)} chunks for prompt (context_len={len(context_string)} chars, "
-            f"prompt_len={len(full_prompt)} chars): {chunk_log_summary}"
+            "Retrieved %s chunks for prompt (context_length=%s, prompt_length=%s).",
+            len(chunks),
+            len(context_string),
+            len(full_prompt)
         )
 
         # 2. Rank Sources & Resolve Conflicts
@@ -188,16 +183,34 @@ class AnswerGenerator:
         )
 
         if not ranked_sources:
-            raw_answer = "I couldn't find this information in the uploaded document."
-            llm_logger.warning(f"No chunks retrieved for query '{query}' (filter={filename or document_id}).")
+            raw_answer = "The uploaded documents do not contain sufficient information to answer this question."
+            llm_logger.warning("No chunks retrieved for query (document_filter=%s).", bool(filename or document_id))
         elif has_explicit_vector_scores and max_vector_score < 0.145 and not is_broad_or_followup:
-            raw_answer = "I couldn't find this information in the uploaded document."
+            raw_answer = "The uploaded documents do not contain sufficient information to answer this question."
             llm_logger.info(
-                f"Retrieved chunks below semantic relevance threshold "
-                f"(max_vector_score={max_vector_score:.4f} < 0.145) for standalone query '{query}'."
+                "Retrieved chunks below semantic relevance threshold (max_vector_score=%.4f).",
+                max_vector_score
             )
         else:
             raw_answer = self.ollama_client.generate(full_prompt, system_prompt=system_prompt)
+            raw_answer = self.citation_generator.validate_inline_citations(raw_answer, ranked_sources)
+            if citations and not self.citation_generator.has_valid_inline_citations(raw_answer):
+                llm_logger.warning("Generated answer had no verified inline citations; requesting one grounded revision.")
+                allowed_citations = ", ".join(
+                    citation["formatted_citation"] for citation in citations
+                )
+                citation_prompt = (
+                    f"{full_prompt}\n\n"
+                    "CITATION REPAIR: Revise the draft below using only the retrieved document excerpts. "
+                    "Every factual sentence must include an exact source label from this allowed list: "
+                    f"{allowed_citations}. Do not invent labels or facts. If the excerpts do not support the answer, "
+                    "return only: 'The uploaded documents do not contain sufficient information to answer this question.'"
+                    f"\n\nDRAFT TO REVISE:\n{raw_answer}"
+                )
+                raw_answer = self.ollama_client.generate(citation_prompt, system_prompt=system_prompt)
+                raw_answer = self.citation_generator.validate_inline_citations(raw_answer, ranked_sources)
+                if not self.citation_generator.has_valid_inline_citations(raw_answer):
+                    raw_answer = "The uploaded documents do not contain sufficient information to answer this question."
             llm_logger.info(f"LLM final answer length: {len(raw_answer)} chars.")
 
         # 4. Evaluate Trust Score (40% SemSim, 30% SourceRel, 20% GraphCons, 10% CitCov)

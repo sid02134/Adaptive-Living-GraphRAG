@@ -58,6 +58,7 @@ class SourceCitation(BaseModel):
     citation_id: str = Field(..., description="Citation identifier (e.g. [1])")
     source_file: str = Field(..., description="Source PDF document filename")
     chunk_id: str = Field(..., description="Chunk ID string")
+    page_number: Optional[int] = Field(None, description="One-based PDF page number when available")
     relevance_score: float = Field(..., description="Hybrid relevance score")
     formatted_citation: str = Field(..., description="Formatted inline citation string")
 
@@ -72,6 +73,7 @@ class AskResponse(BaseModel):
     trust_breakdown: TrustBreakdown = Field(..., description="4-tier metric breakdown")
     citations: List[SourceCitation] = Field(default_factory=list, description="Verified source citations")
     sources: List[Dict[str, Any]] = Field(default_factory=list, description="Ranked context sources")
+    conflict_resolution: Dict[str, Any] = Field(default_factory=dict, description="Potential conflicts in retrieved evidence")
     processing_time_ms: float = Field(..., description="Total processing time in milliseconds")
 
 

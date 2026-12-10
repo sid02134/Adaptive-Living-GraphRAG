@@ -27,6 +27,10 @@ function FormattedAnswer({ content }) {
   const blocks = [];
   let listItems = [];
   let listType = null;
+  const parseTableCells = (line) =>
+    line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+  const isTableDivider = (line) =>
+    /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$/.test(line.trim());
 
   const flushList = () => {
     if (listItems.length === 0) return;
@@ -55,8 +59,68 @@ function FormattedAnswer({ content }) {
     listType = null;
   };
 
-  for (const rawLine of lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const rawLine = lines[i];
     const line = rawLine.trim();
+
+    if (line.startsWith('```')) {
+      flushList();
+      const codeLines = [];
+      i += 1;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      blocks.push(
+        <pre
+          key={`code-${blocks.length}`}
+          className="overflow-x-auto rounded-lg bg-slate-950 border border-slate-800 p-3 text-xs text-cyan-100"
+        >
+          <code>{codeLines.join('\n')}</code>
+        </pre>
+      );
+      continue;
+    }
+
+    if (i + 1 < lines.length && isTableDivider(lines[i + 1])) {
+      flushList();
+      const headers = parseTableCells(rawLine);
+      const rows = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        rows.push(parseTableCells(lines[i]));
+        i += 1;
+      }
+      i -= 1;
+      blocks.push(
+        <div key={`table-${blocks.length}`} className="overflow-x-auto">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead>
+              <tr>
+                {headers.map((header, idx) => (
+                  <th key={idx} className="border border-slate-700 bg-slate-900 px-3 py-2 font-semibold">
+                    {renderInlineFormatting(header)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, rowIdx) => (
+                <tr key={rowIdx}>
+                  {headers.map((_, colIdx) => (
+                    <td key={colIdx} className="border border-slate-800 px-3 py-2 align-top">
+                      {renderInlineFormatting(row[colIdx] || '')}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
     if (!line) {
       flushList();
       continue;
@@ -136,13 +200,18 @@ export const ChatMessage = ({ message }) => {
   const isNotFound =
     lowerAnswer.includes("couldn't find this information") ||
     lowerAnswer.includes('could not find') ||
-    lowerAnswer.includes('does not contain information');
+    lowerAnswer.includes('does not contain information') ||
+    lowerAnswer.includes('do not contain sufficient information');
 
   const uniqueSources = Array.from(
     new Set(
       (message.citations || [])
-        .map((c) => c?.source_file)
-        .filter((name) => name && name !== 'unknown_document.pdf')
+        .filter((citation) => citation?.source_file && citation.source_file !== 'unknown_document.pdf')
+        .map((citation) =>
+          citation.page_number
+            ? `${citation.source_file}, p. ${citation.page_number}`
+            : citation.source_file
+        )
     )
   );
 
@@ -155,6 +224,11 @@ export const ChatMessage = ({ message }) => {
       </div>
 
       <div className="flex-1 max-w-3xl glass-panel rounded-2xl px-5 py-4 border border-slate-800 space-y-3">
+        {message.conflict_resolution?.conflict_detected && (
+          <div className="rounded-lg border border-amber-700/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+            Retrieved passages may conflict. Review the cited sources before relying on this answer.
+          </div>
+        )}
         <FormattedAnswer content={answerText} />
 
         {!message.isWelcome && (

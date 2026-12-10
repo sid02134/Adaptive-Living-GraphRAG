@@ -37,13 +37,16 @@ class PDFLoader:
 
         print(f"Reading : {pdf.name}")
         reader = PdfReader(pdf)
-        page_texts = []
+        pages = []
 
-        for page in reader.pages:
+        for page_number, page in enumerate(reader.pages, start=1):
             page_text = page.extract_text()
-            if page_text:
-                page_texts.append(page_text)
+            pages.append({
+                "page_number": page_number,
+                "text": page_text or ""
+            })
 
+        page_texts = [page["text"] for page in pages if page["text"]]
         text = "\n".join(page_texts)
         if text:
             text += "\n"
@@ -54,6 +57,7 @@ class PDFLoader:
         return {
             "filename": pdf.name,
             "text": text,
+            "pages": pages,
             "page_count": len(reader.pages),
             "extracted_chars": len(text)
         }

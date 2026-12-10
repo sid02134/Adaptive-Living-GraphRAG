@@ -37,10 +37,10 @@ class PromptBuilder:
             "Write naturally like ChatGPT or Gemini: use clear paragraphs, headings, or bullet points where helpful, "
             "and explain ideas in simple language when asked. "
             "Never mention internal chunk IDs, database names, or retrieval scores, and never output generic GraphRAG "
-            "descriptions unless the document itself is about GraphRAG. "
-            "Use clean readable citations like [Source: filename.pdf] only for documents present in the context. "
+            "descriptions unless the document itself is about GraphRAG. Cite factual claims using only source labels "
+            "provided in the retrieved context, including page numbers when provided. "
             "If the document excerpts do not contain the answer to the user's question, respond naturally: "
-            "\"I couldn't find this information in the uploaded document.\""
+            "\"The uploaded documents do not contain sufficient information to answer this question.\""
         )
 
     def build_prompt(
@@ -91,17 +91,19 @@ RESPONSE GUIDELINES:
    - If asked for N points or a summary, provide well-structured, meaningful points covering the key ideas.
    - If asked to explain in simple language, use clear, everyday wording and examples grounded in the document.
    - If asked for methodology, objectives, findings, limitations, or conclusions, provide a thorough explanation based on the document.
-3. Add clean inline citations like [Source: filename.pdf] where helpful. Never include chunk IDs or scores.
+3. Cite important document-supported claims inline using the exact source labels shown in the context. Include the page number when one is provided. Never invent a source or page number, and never include chunk IDs or scores.
 4. Do NOT add a disclaimer saying information is missing if you already answered the question from the context.
 5. CRITICAL: If the RETRIEVED DOCUMENT EXCERPTS do not contain facts answering the current USER QUESTION (for example, unrelated numbers, prices, people, or topics absent from the document), reply ONLY with:
-"I couldn't find this information in the uploaded document."
+"The uploaded documents do not contain sufficient information to answer this question."
 Do NOT invent facts and do NOT answer an earlier question instead.
 """
         full_prompt = user_prompt
 
         logger.info(
-            f"Built Llama 3 prompt for query '{query}' "
-            f"(Context+Question prompt length: {len(full_prompt)} chars, system length: {len(self.system_instruction)} chars)."
+            "Built Llama 3 prompt (question_length=%s, prompt_length=%s, system_length=%s).",
+            len(query),
+            len(full_prompt),
+            len(self.system_instruction)
         )
         return {
             "system_prompt": self.system_instruction,

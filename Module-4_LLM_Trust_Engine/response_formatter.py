@@ -72,7 +72,7 @@ class ResponseFormatter:
             "processing_time_ms": round(processing_time_ms, 2)
         }
 
-        llm_logger.info(f"Formatted frontend response object for query '{query}'.")
+        llm_logger.info("Formatted frontend response object (query_length=%s).", len(query))
         return formatted_response
 
     def format_markdown_response(

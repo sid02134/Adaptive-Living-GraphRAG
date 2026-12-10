@@ -68,8 +68,11 @@ async def ask_question(
 
     try:
         logger.info(
-            f"Processing API query: '{payload.query}' (top_k={payload.top_k}, alpha={payload.alpha}, "
-            f"document_id={payload.document_id}, filename={payload.filename})"
+            "Processing API query (query_length=%s, top_k=%s, alpha=%s, document_filter=%s)",
+            len(payload.query),
+            payload.top_k,
+            payload.alpha,
+            bool(payload.document_id or payload.filename)
         )
         top_k = payload.top_k if payload.top_k is not None else 5
         alpha = payload.alpha if payload.alpha is not None else 0.6
@@ -99,10 +102,11 @@ async def ask_question(
             trust_breakdown=result["trust_breakdown"],
             citations=result["citations"],
             sources=result["sources"],
+            conflict_resolution=result.get("conflict_resolution", {}),
             processing_time_ms=result["processing_time_ms"]
         )
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"API chat query error: {e}")
-        raise HTTPException(status_code=500, detail=f"Query execution failed: {str(e)}")
+        logger.error("API chat query failed (error type: %s).", type(e).__name__)
+        raise HTTPException(status_code=500, detail="Query execution failed.")

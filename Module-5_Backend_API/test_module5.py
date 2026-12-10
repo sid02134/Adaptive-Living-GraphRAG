@@ -49,6 +49,51 @@ def test_root_endpoint():
     print("\n[PASSED] GET / Root test")
 
 
+def test_upload_path_preserves_existing_same_name_pdf(tmp_path):
+    upload_module = importlib.import_module("Module-5_Backend_API.upload_api")
+    existing = tmp_path / "report.pdf"
+    existing.write_bytes(b"existing upload")
+
+    next_path = upload_module._unique_upload_path(tmp_path, existing.name)
+
+    assert next_path != existing
+    assert not next_path.exists()
+    assert existing.read_bytes() == b"existing upload"
+    print("[PASSED] Duplicate upload path preserves existing file")
+
+
+def test_ask_response_preserves_conflict_warning():
+    class GeneratorStub:
+        def generate_answer(self, **_):
+            return {
+                "query": "What does the document say?",
+                "answer": "The passages may conflict.",
+                "markdown_response": "The passages may conflict.",
+                "trust_score": 0.5,
+                "trust_percentage": 50.0,
+                "confidence_level": "Low Confidence / Needs Verification",
+                "trust_breakdown": {
+                    "semantic_similarity": 50.0,
+                    "source_reliability": 50.0,
+                    "graph_consistency": 50.0,
+                    "citation_coverage": 0.0,
+                },
+                "citations": [],
+                "sources": [],
+                "conflict_resolution": {
+                    "conflict_detected": True,
+                    "conflicting_pairs": [{"chunks": ["a", "b"]}],
+                },
+                "processing_time_ms": 1.0,
+            }
+
+    payload = AskRequest(query="What does the document say?")
+    response = asyncio.run(ask_question(payload, generator=GeneratorStub()))
+
+    assert response.conflict_resolution["conflict_detected"] is True
+    print("[PASSED] Ask response conflict warning test")
+
+
 def test_health_endpoint():
     """Test GET /api/v1/health endpoint handler."""
     loop = asyncio.new_event_loop()

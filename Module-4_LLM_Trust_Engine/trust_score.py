@@ -4,6 +4,7 @@ File: trust_score.py
 Purpose: Implement 4-tier Trust Score evaluation formula and metric breakdowns.
 """
 
+import re
 import sys
 from pathlib import Path
 from typing import List, Dict, Any
@@ -86,7 +87,7 @@ class TrustEvaluator:
         try:
             # 1. Semantic Similarity Score (40%)
             if retrieved_chunks:
-                sem_scores = [float(c.get("hybrid_score", c.get("vector_score", 0.5))) for c in retrieved_chunks]
+                sem_scores = [float(c.get("vector_score", c.get("hybrid_score", 0.0))) for c in retrieved_chunks]
                 s_semantic = sum(sem_scores) / len(sem_scores)
             else:
                 s_semantic = 0.0
@@ -112,8 +113,21 @@ class TrustEvaluator:
 
             # 4. Citation Coverage Score (10%)
             if citations and generated_answer:
-                cit_count = len(citations)
-                s_citation = min(1.0, 0.3 + (0.25 * cit_count))
+                valid_labels = {
+                    citation.get("formatted_citation")
+                    for citation in citations
+                    if citation.get("formatted_citation")
+                }
+                answer_sentences = [
+                    sentence.strip()
+                    for sentence in re.split(r"(?<=[.!?])\s+|\n+", generated_answer)
+                    if sentence.strip() and not sentence.strip().startswith("#")
+                ]
+                cited_sentences = sum(
+                    1 for sentence in answer_sentences
+                    if any(label in sentence for label in valid_labels)
+                )
+                s_citation = cited_sentences / len(answer_sentences) if answer_sentences else 0.0
             else:
                 s_citation = 0.0
             s_citation = clamp(s_citation)
@@ -128,7 +142,7 @@ class TrustEvaluator:
             total_trust = round(clamp(total_trust), 4)
 
             # Determine Confidence Level Text
-            if total_trust >= 0.85:
+            if total_trust >= 0.85 and s_citation >= 0.5:
                 confidence = "High Confidence"
             elif total_trust >= 0.65:
                 confidence = "Medium Confidence"
