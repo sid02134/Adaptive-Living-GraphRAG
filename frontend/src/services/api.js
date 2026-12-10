@@ -8,7 +8,7 @@ const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
-  timeout: 45000, // 45 seconds timeout for LLM / ingestion operations
+  timeout: 120000, // 120 seconds timeout for local LLM / PDF ingestion operations
 });
 
 // Response interceptor for unified error formatting

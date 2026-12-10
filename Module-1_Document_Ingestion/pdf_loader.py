@@ -25,31 +25,38 @@ class PDFLoader:
         print(f"Found {len(pdf_files)} PDF(s).\n")
 
         for pdf in pdf_files:
-
-            print(f"Reading : {pdf.name}")
-
-            reader = PdfReader(pdf)
-
-            text = ""
-
-            for page in reader.pages:
-
-                page_text = page.extract_text()
-
-                if page_text:
-                    text += page_text + "\n"
-
-            documents.append(
-                {
-                    "filename": pdf.name,
-                    "text": text
-                }
-            )
-
-            print(f"Finished : {pdf.name}")
-            print("-" * 50)
+            documents.append(self.load_single_pdf(pdf))
 
         return documents
+
+    def load_single_pdf(self, pdf_path):
+        """Extract text from a single PDF file."""
+        pdf = Path(pdf_path)
+        if not pdf.exists():
+            raise FileNotFoundError(f"PDF file not found: {pdf}")
+
+        print(f"Reading : {pdf.name}")
+        reader = PdfReader(pdf)
+        page_texts = []
+
+        for page in reader.pages:
+            page_text = page.extract_text()
+            if page_text:
+                page_texts.append(page_text)
+
+        text = "\n".join(page_texts)
+        if text:
+            text += "\n"
+
+        print(f"Finished : {pdf.name} ({len(reader.pages)} pages, {len(text)} chars)")
+        print("-" * 50)
+
+        return {
+            "filename": pdf.name,
+            "text": text,
+            "page_count": len(reader.pages),
+            "extracted_chars": len(text)
+        }
 
 
 if __name__ == "__main__":

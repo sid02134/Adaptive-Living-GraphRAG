@@ -1,0 +1,27 @@
+warning: in the working copy of 'Module-2_Knowledge_Representation/utils.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Module-3_GraphRAG_Retrieval/utils.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Module-4_LLM_Trust_Engine/config.py', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Module-4_LLM_Trust_Engine/utils.py', LF will be replaced by CRLF the next time Git touches it
+ .../chroma_manager.py                              | 18 [32m++++[m[31m---[m
+ .../embedding_generator.py                         | 19 [32m+++++[m[31m---[m
+ .../entity_extractor.py                            | 18 [32m++++[m[31m---[m
+ Module-2_Knowledge_Representation/graph_builder.py | 18 [32m++++[m[31m---[m
+ Module-2_Knowledge_Representation/neo4j_manager.py | 18 [32m++++[m[31m---[m
+ Module-2_Knowledge_Representation/test_module2.py  | 11 [32m++++[m[31m-[m
+ Module-2_Knowledge_Representation/utils.py         | 26 [32m++++++[m[31m----[m
+ Module-3_GraphRAG_Retrieval/graph_retriever.py     | 18 [32m++++[m[31m---[m
+ Module-3_GraphRAG_Retrieval/hybrid_retriever.py    | 18 [32m++++[m[31m---[m
+ Module-3_GraphRAG_Retrieval/retriever.py           | 18 [32m++++[m[31m---[m
+ Module-3_GraphRAG_Retrieval/test_module3.py        | 11 [32m++++[m[31m-[m
+ Module-3_GraphRAG_Retrieval/utils.py               | 26 [32m++++++[m[31m----[m
+ Module-3_GraphRAG_Retrieval/vector_retriever.py    | 18 [32m++++[m[31m---[m
+ Module-4_LLM_Trust_Engine/answer_generator.py      | 18 [32m++++[m[31m---[m
+ Module-4_LLM_Trust_Engine/config.py                |  2 [32m+[m
+ Module-4_LLM_Trust_Engine/ollama_client.py         | 31 [32m+++++++[m[31m-----[m
+ Module-4_LLM_Trust_Engine/test_module4.py          | 11 [32m++++[m[31m-[m
+ Module-4_LLM_Trust_Engine/trust_score.py           | 24 [32m++++++[m[31m----[m
+ Module-4_LLM_Trust_Engine/utils.py                 | 26 [32m++++++[m[31m----[m
+ Module-5_Backend_API/__init__.py                   | 13 [32m++++[m[31m-[m
+ Module-5_Backend_API/app.py                        | 18 [32m++++[m[31m---[m
+ Module-5_Backend_API/chat_api.py                   | 56 [32m+++++++++++++++[m[31m-------[m
+ 22 files changed, 306 insertions(+), 130 deletions(-)

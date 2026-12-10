@@ -5,6 +5,7 @@ Purpose: Complete pipeline integrating Module 1 documents with ChromaDB vector s
 """
 
 import sys
+import uuid
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
@@ -88,7 +89,10 @@ class GraphBuilder:
             return {"status": "empty", "total_documents": 0, "total_chunks": 0}
 
         total_chunks = 0
+        total_embeddings = 0
+        total_chunks_stored = 0
         total_entities = 0
+        document_ids = []
         all_relationships = {
             "CONTAINS": [],
             "MENTIONS": [],
@@ -97,37 +101,61 @@ class GraphBuilder:
             "HAS_KEYWORD": []
         }
 
-        logger.info(f"Beginning knowledge graph building for {len(processed_documents)} document(s).")
+        logger.info(
+            f"Beginning knowledge graph building for {len(processed_documents)} document(s) "
+            f"(ChromaDB collection: '{self.chroma_manager.collection_name}')."
+        )
 
         for doc in processed_documents:
             doc_name = doc.get("filename", "unknown_document.pdf")
+            doc_id = doc.get("document_id") or f"doc_{uuid.uuid4().hex[:10]}"
             chunks = doc.get("chunks", [])
+            extracted_len = doc.get("cleaned_char_count") or sum(len(c) for c in chunks)
 
             if not chunks:
+                logger.warning(f"Skipping '{doc_name}' (document_id={doc_id}): 0 chunks generated.")
                 continue
 
-            logger.info(f"Processing '{doc_name}' ({len(chunks)} chunks)...")
+            document_ids.append(doc_id)
+            logger.info(
+                f"Processing '{doc_name}' (document_id={doc_id}, extracted_text_length={extracted_len}, "
+                f"chunks_created={len(chunks)})..."
+            )
 
             # 1. Generate Embeddings
             embeddings = self.embedding_generator.generate_embeddings(chunks)
+            if len(embeddings) != len(chunks):
+                raise RuntimeError(
+                    f"Embedding count mismatch for '{doc_name}': expected {len(chunks)}, got {len(embeddings)}"
+                )
+            total_embeddings += len(embeddings)
+            logger.info(f"Generated {len(embeddings)} embeddings for '{doc_name}'.")
 
-            # 2. Build Metadatas & IDs
+            # 2. Build Metadatas & IDs (remove previous chunks for same filename to avoid stale duplicates)
+            self.chroma_manager.delete_by_source(doc_name)
             metadatas = [
                 {
+                    "document_id": doc_id,
+                    "filename": doc_name,
                     "source_file": doc_name,
                     "chunk_index": i,
                     "character_count": len(chunk_text)
                 }
                 for i, chunk_text in enumerate(chunks)
             ]
-            chunk_ids = [f"{doc_name}_chunk_{i}" for i in range(len(chunks))]
+            chunk_ids = [f"{doc_id}_chunk_{i}" for i in range(len(chunks))]
 
             # 3. Store Vectors in ChromaDB
-            self.chroma_manager.add_chunks(
+            stored_ids = self.chroma_manager.add_chunks(
                 chunks=chunks,
                 embeddings=embeddings,
                 metadatas=metadatas,
                 ids=chunk_ids
+            )
+            total_chunks_stored += len(stored_ids)
+            logger.info(
+                f"Stored {len(stored_ids)} chunks in ChromaDB collection '{self.chroma_manager.collection_name}' "
+                f"for '{doc_name}' (document_id={doc_id})."
             )
 
             # 4. Extract Entities, Topics, Keywords, & Build Graph Relationships
@@ -156,10 +184,27 @@ class GraphBuilder:
         logger.info("Batch inserting extracted nodes and relationships into Neo4j...")
         self.neo4j_manager.batch_insert_graph_data(all_relationships)
 
+        if total_chunks == 0 or total_chunks_stored == 0:
+            return {
+                "status": "error",
+                "message": "No text chunks were stored in ChromaDB.",
+                "total_documents": len(processed_documents),
+                "total_chunks": total_chunks,
+                "embeddings_generated": total_embeddings,
+                "chunks_stored": total_chunks_stored,
+                "collection_name": self.chroma_manager.collection_name,
+                "total_entities_extracted": total_entities,
+                "relationships_created": {k: len(v) for k, v in all_relationships.items()}
+            }
+
         summary = {
             "status": "success",
+            "document_id": document_ids[0] if len(document_ids) == 1 else None,
+            "collection_name": self.chroma_manager.collection_name,
             "total_documents": len(processed_documents),
             "total_chunks": total_chunks,
+            "embeddings_generated": total_embeddings,
+            "chunks_stored": total_chunks_stored,
             "total_entities_extracted": total_entities,
             "relationships_created": {k: len(v) for k, v in all_relationships.items()}
         }

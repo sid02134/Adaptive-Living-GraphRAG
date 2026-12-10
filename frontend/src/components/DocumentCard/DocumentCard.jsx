@@ -15,7 +15,7 @@ export const DocumentCard = ({ doc }) => {
             </h4>
             <p className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1">
               <Clock className="w-3 h-3 text-slate-500" />
-              Uploaded {new Date(doc.upload_date).toLocaleDateString()}
+              {doc.upload_date ? `Uploaded ${new Date(doc.upload_date).toLocaleDateString()}` : 'Indexed in library'}
             </p>
           </div>
         </div>

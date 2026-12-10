@@ -217,13 +217,13 @@ export const Dashboard = () => {
         </div>
       </div>
 
-      {/* Session Uploaded Documents (shown only when documents are uploaded in this session) */}
+      {/* Indexed Documents */}
       {uploadedDocuments.length > 0 && (
         <div className="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-slate-800">
             <h2 className="font-bold text-sm text-slate-200 flex items-center gap-2">
               <FileText className="w-4 h-4 text-indigo-400" />
-              Documents Uploaded in This Session ({uploadedDocuments.length})
+              Indexed Documents ({uploadedDocuments.length})
             </h2>
             <button
               onClick={() => navigate('/documents')}

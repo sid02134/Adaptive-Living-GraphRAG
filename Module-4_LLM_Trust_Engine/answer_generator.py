@@ -4,10 +4,11 @@ File: answer_generator.py
 Purpose: Master orchestrator uniting LLM generation, Trust calculation, conflict resolution, and citation formatting.
 """
 
+import re
 import time
 import sys
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 
 try:
     from .config import Module4Config
@@ -95,7 +96,10 @@ class AnswerGenerator:
         query: str,
         retrieval_result: Optional[Dict[str, Any]] = None,
         top_k: int = 5,
-        alpha: float = 0.6
+        alpha: float = 0.6,
+        document_id: Optional[str] = None,
+        filename: Optional[str] = None,
+        chat_history: Optional[List[Dict[str, str]]] = None
     ) -> Dict[str, Any]:
         """Execute end-to-end question answering pipeline with trust evaluation.
 
@@ -104,17 +108,29 @@ class AnswerGenerator:
             retrieval_result (Optional[Dict[str, Any]]): Optional pre-computed retrieval dict from Module 3.
             top_k (int): Top-k retrieval cutoff.
             alpha (float): Hybrid vector/graph weight.
+            document_id (Optional[str]): Optional document ID filter.
+            filename (Optional[str]): Optional source filename filter.
+            chat_history (Optional[List[Dict[str, str]]]): Recent conversation turns.
 
         Returns:
             Dict[str, Any]: Complete formatted answer dictionary.
         """
         start_time = time.time()
-        llm_logger.info(f"Generating answer for query: '{query}'")
+        llm_logger.info(
+            f"Generating answer for query: '{query}' (document_id={document_id}, filename={filename})"
+        )
 
         # 1. Obtain Retrieval Results (Run Module 3 if not provided)
         if retrieval_result is None:
             if self.retriever_pipeline is not None:
-                retrieval_result = self.retriever_pipeline.run_retrieval_pipeline(query, top_k=top_k, alpha=alpha)
+                retrieval_result = self.retriever_pipeline.run_retrieval_pipeline(
+                    query,
+                    top_k=top_k,
+                    alpha=alpha,
+                    document_id=document_id,
+                    filename=filename,
+                    chat_history=chat_history
+                )
             else:
                 retrieval_result = {
                     "query": query,
@@ -127,17 +143,62 @@ class AnswerGenerator:
         chunks = retrieval_result.get("retrieved_chunks", [])
         graph_context = retrieval_result.get("graph_context", {})
         prompt_data = retrieval_result.get("prompt", {})
+        context_string = retrieval_result.get("context_string", "")
 
         full_prompt = prompt_data.get("full_prompt", query)
         system_prompt = prompt_data.get("system_prompt", "")
+
+        chunk_log_summary = [
+            {
+                "chunk_id": c.get("id"),
+                "filename": (c.get("metadata") or {}).get("filename") or (c.get("metadata") or {}).get("source_file"),
+                "document_id": (c.get("metadata") or {}).get("document_id"),
+                "similarity": round(float(c.get("vector_score", c.get("hybrid_score", 0.0))), 4),
+            }
+            for c in chunks
+        ]
+        llm_logger.info(
+            f"Retrieved {len(chunks)} chunks for prompt (context_len={len(context_string)} chars, "
+            f"prompt_len={len(full_prompt)} chars): {chunk_log_summary}"
+        )
 
         # 2. Rank Sources & Resolve Conflicts
         ranked_sources = self.source_ranker.rank_sources(chunks)
         conflict_info = self.conflict_resolver.resolve_conflicts(ranked_sources)
         citations = self.citation_generator.generate_citations(ranked_sources)
 
-        # 3. Invoke LLM Answer Generation
-        raw_answer = self.ollama_client.generate(full_prompt, system_prompt=system_prompt)
+        # 3. Invoke LLM Answer Generation (or return explicit not-found message if no relevant evidence)
+        has_explicit_vector_scores = any("vector_score" in c for c in ranked_sources)
+        max_vector_score = (
+            max(float(c.get("vector_score", 0.0)) for c in ranked_sources)
+            if ranked_sources and has_explicit_vector_scores
+            else 1.0
+        )
+        q_lower = query.lower()
+        q_words = set(re.findall(r"[a-z]+", q_lower))
+        broad_phrases = (
+            "summary", "summarize", "overview", "objective", "purpose",
+            "methodology", "method", "finding", "result", "limitation",
+            "conclusion", "simple language", "explain the topic", "what is this document"
+        )
+        followup_words = {"it", "this", "that", "those", "these"}
+        is_broad_or_followup = (
+            any(phrase in q_lower for phrase in broad_phrases)
+            or (bool(chat_history) and bool(q_words & followup_words))
+        )
+
+        if not ranked_sources:
+            raw_answer = "I couldn't find this information in the uploaded document."
+            llm_logger.warning(f"No chunks retrieved for query '{query}' (filter={filename or document_id}).")
+        elif has_explicit_vector_scores and max_vector_score < 0.145 and not is_broad_or_followup:
+            raw_answer = "I couldn't find this information in the uploaded document."
+            llm_logger.info(
+                f"Retrieved chunks below semantic relevance threshold "
+                f"(max_vector_score={max_vector_score:.4f} < 0.145) for standalone query '{query}'."
+            )
+        else:
+            raw_answer = self.ollama_client.generate(full_prompt, system_prompt=system_prompt)
+            llm_logger.info(f"LLM final answer length: {len(raw_answer)} chars.")
 
         # 4. Evaluate Trust Score (40% SemSim, 30% SourceRel, 20% GraphCons, 10% CitCov)
         trust_evaluation = self.trust_evaluator.evaluate_trust(

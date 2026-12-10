@@ -4,6 +4,9 @@ File : document_manager.py
 Purpose : Complete document processing pipeline.
 """
 
+import uuid
+from pathlib import Path
+
 try:
     from .pdf_loader import PDFLoader
     from .text_cleaner import TextCleaner
@@ -22,6 +25,23 @@ class DocumentManager:
         self.loader = PDFLoader("data/pdfs")
         self.cleaner = TextCleaner()
         self.chunker = TextChunker()
+
+    def process_single_document(self, pdf_path, document_id=None):
+        """Load, clean, and chunk a single PDF file without re-reading the entire folder."""
+        document = self.loader.load_single_pdf(pdf_path)
+        raw_text = document.get("text", "") or ""
+        cleaned_text = self.cleaner.clean(raw_text) if raw_text.strip() else ""
+        chunks = self.chunker.split_text(cleaned_text) if cleaned_text else []
+        doc_id = document_id or f"doc_{uuid.uuid4().hex[:10]}"
+
+        return {
+            "document_id": doc_id,
+            "filename": document["filename"],
+            "page_count": document.get("page_count", 0),
+            "raw_char_count": len(raw_text),
+            "cleaned_char_count": len(cleaned_text),
+            "chunks": chunks,
+        }
 
     def process_documents(self):
 

@@ -27,8 +27,10 @@ class HealthResponse(BaseModel):
 # ----------------------------------------------------
 class UploadResponse(BaseModel):
     status: str = Field(..., description="Processing status (success / error)")
+    document_id: Optional[str] = Field(None, description="Unique document identifier")
     filename: str = Field(..., description="Uploaded PDF filename")
-    chunks_processed: int = Field(..., description="Number of text chunks created")
+    extracted_characters: Optional[int] = Field(None, description="Extracted character count")
+    chunks_processed: int = Field(..., description="Number of text chunks created and stored")
     entities_extracted: int = Field(..., description="Number of entities extracted")
     graph_building_summary: Dict[str, Any] = Field(..., description="Summary of graph relationship construction")
 
@@ -40,6 +42,9 @@ class AskRequest(BaseModel):
     query: str = Field(..., min_length=2, description="User question string")
     top_k: Optional[int] = Field(5, ge=1, le=20, description="Top-K context chunks to retrieve")
     alpha: Optional[float] = Field(0.6, ge=0.0, le=1.0, description="Hybrid vector score weight alpha")
+    document_id: Optional[str] = Field(None, description="Optional document ID filter")
+    filename: Optional[str] = Field(None, description="Optional source filename filter")
+    chat_history: Optional[List[Dict[str, str]]] = Field(default=None, description="Recent conversation turns")
 
 
 class TrustBreakdown(BaseModel):

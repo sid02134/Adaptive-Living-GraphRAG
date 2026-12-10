@@ -33,9 +33,9 @@ class Module4Config:
 
     # Ollama LLM Settings
     OLLAMA_BASE_URL: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-    LLM_MODEL_NAME: str = os.getenv("LLM_MODEL_NAME", "llama3")
+    LLM_MODEL_NAME: str = os.getenv("LLM_MODEL_NAME") or os.getenv("OLLAMA_MODEL", "llama3")
     TEMPERATURE: float = float(os.getenv("TEMPERATURE", "0.2"))
-    REQUEST_TIMEOUT: int = int(os.getenv("OLLAMA_TIMEOUT", "30"))
+    REQUEST_TIMEOUT: int = int(os.getenv("OLLAMA_TIMEOUT", "120"))
 
     # Trust Score Formula Weights
     WEIGHT_SEMANTIC_SIMILARITY: float = 0.40

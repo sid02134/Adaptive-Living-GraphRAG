@@ -1,11 +1,12 @@
 """
 Module 5: Backend API
 File: upload_api.py
-Purpose: APIRouter for PDF document upload and automated pipeline triggering.
+Purpose: APIRouter for PDF document upload, indexed document listing, and automated pipeline triggering.
 """
 
 import os
 import shutil
+import importlib
 from pathlib import Path
 from fastapi import APIRouter, UploadFile, File, HTTPException
 import logging
@@ -20,20 +21,41 @@ router = APIRouter(tags=["Document Ingestion"])
 logger = logging.getLogger("backend_logger")
 
 
+@router.get("/documents")
+async def list_indexed_documents():
+    """Return list of indexed PDF documents currently stored in ChromaDB."""
+    try:
+        mod2 = importlib.import_module("Module-2_Knowledge_Representation.chroma_manager")
+        ChromaManager = getattr(mod2, "ChromaManager")
+        cm = ChromaManager()
+        docs = cm.list_documents()
+        return {
+            "status": "success",
+            "collection_name": cm.collection_name,
+            "total_documents": len(docs),
+            "documents": docs,
+        }
+    except Exception as e:
+        logger.error(f"Failed to list indexed documents: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to list documents: {str(e)}")
+
+
 @router.post("/upload", response_model=UploadResponse)
 async def upload_pdf_document(file: UploadFile = File(...)) -> UploadResponse:
-    """Upload a PDF document, trigger Module 1 ingestion and Module 2 knowledge graph construction.
+    """Upload a PDF document, verify text extraction, chunk, embed, and store in ChromaDB & Neo4j.
 
     Args:
         file (UploadFile): PDF file uploaded in multipart form data.
 
     Returns:
-        UploadResponse: Summary stats on text chunks, extracted entities, and graph relations created.
+        UploadResponse: Summary stats on document ID, extracted text, stored chunks, and entities.
 
     Raises:
-        HTTPException: If file is not PDF or processing fails.
+        HTTPException: If file is invalid, scanned/empty, or indexing fails.
     """
-    if not file.filename.lower().endswith(".pdf"):
+    raw_name = file.filename or ""
+    safe_filename = Path(raw_name).name
+    if not safe_filename or not safe_filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported.")
 
     try:
@@ -41,39 +63,71 @@ async def upload_pdf_document(file: UploadFile = File(...)) -> UploadResponse:
         pdf_dir = base_dir / "data" / "pdfs"
         os.makedirs(pdf_dir, exist_ok=True)
 
-        target_file_path = pdf_dir / file.filename
+        target_file_path = pdf_dir / safe_filename
         logger.info(f"Saving uploaded PDF to: {target_file_path}")
 
         with open(target_file_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
 
-        # 1. Run Module 1 Processing
-        import importlib
+        # 1. Run Module 1 Processing on ONLY the uploaded PDF
         mod1 = importlib.import_module("Module-1_Document_Ingestion.document_manager")
         DocumentManager = getattr(mod1, "DocumentManager")
 
         doc_mgr = DocumentManager()
-        processed_docs = doc_mgr.process_documents()
+        processed_doc = doc_mgr.process_single_document(target_file_path)
 
-        # Filter for newly uploaded file
-        uploaded_doc = [d for d in processed_docs if d.get("filename") == file.filename]
-        if not uploaded_doc:
-            uploaded_doc = processed_docs if processed_docs else [{"filename": file.filename, "chunks": ["Uploaded document text placeholder."]}]
+        doc_id = processed_doc.get("document_id")
+        extracted_chars = processed_doc.get("cleaned_char_count", 0)
+        chunks = processed_doc.get("chunks", [])
 
-        # 2. Run Module 2 Graph Builder
+        logger.info(
+            f"Upload extraction summary -> filename='{safe_filename}', document_id='{doc_id}', "
+            f"extracted_text_length={extracted_chars}, chunks_created={len(chunks)}"
+        )
+
+        if extracted_chars == 0 or not chunks:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"No selectable text could be extracted from '{safe_filename}'. "
+                    f"Empty or scanned image-only PDFs cannot be indexed without OCR."
+                ),
+            )
+
+        # 2. Run Module 2 Graph & Vector Store Builder
         mod2 = importlib.import_module("Module-2_Knowledge_Representation.graph_builder")
         GraphBuilder = getattr(mod2, "GraphBuilder")
 
         builder = GraphBuilder()
-        graph_summary = builder.build_knowledge_graph(uploaded_doc)
+        graph_summary = builder.build_knowledge_graph([processed_doc])
+
+        chunks_stored = graph_summary.get("chunks_stored", 0)
+        embeddings_generated = graph_summary.get("embeddings_generated", 0)
+        collection_name = graph_summary.get("collection_name", "graphrag_chunks")
+
+        logger.info(
+            f"Upload indexing summary -> filename='{safe_filename}', document_id='{doc_id}', "
+            f"collection='{collection_name}', embeddings_generated={embeddings_generated}, "
+            f"chunks_stored={chunks_stored}"
+        )
+
+        if graph_summary.get("status") != "success" or chunks_stored <= 0:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Document '{safe_filename}' was parsed but failed to store chunks in vector database.",
+            )
 
         return UploadResponse(
             status="success",
-            filename=file.filename,
-            chunks_processed=graph_summary.get("total_chunks", 0),
+            document_id=doc_id,
+            filename=safe_filename,
+            extracted_characters=extracted_chars,
+            chunks_processed=chunks_stored,
             entities_extracted=graph_summary.get("total_entities_extracted", 0),
-            graph_building_summary=graph_summary.get("relationships_created", {})
+            graph_building_summary=graph_summary.get("relationships_created", {}),
         )
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Failed to process uploaded file {file.filename}: {e}")
+        logger.error(f"Failed to process uploaded file {safe_filename}: {e}")
         raise HTTPException(status_code=500, detail=f"Document processing failed: {str(e)}")

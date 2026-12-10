@@ -76,7 +76,7 @@ class OllamaClient:
         self.base_url = base_url.rstrip("/")
         self.model_name = model_name
         self.temperature = temperature
-        self.request_timeout = request_timeout or getattr(Module4Config, "REQUEST_TIMEOUT", 30)
+        self.request_timeout = request_timeout or getattr(Module4Config, "REQUEST_TIMEOUT", 120)
         self._check_connection()
 
     def _check_connection(self) -> None:
@@ -108,57 +108,99 @@ class OllamaClient:
         if not prompt or not prompt.strip():
             return "No prompt provided."
 
-        try:
-            import urllib.request
-            url = f"{self.base_url}/api/generate"
-            payload = {
-                "model": self.model_name,
-                "prompt": prompt,
-                "stream": False,
-                "options": {
-                    "temperature": self.temperature
+        import time
+        import urllib.request
+        import urllib.error
+
+        last_reason = "service unavailable"
+        url = f"{self.base_url}/api/generate"
+
+        for attempt, ctx_size in enumerate((3072, 2048), start=1):
+            try:
+                payload = {
+                    "model": self.model_name,
+                    "prompt": prompt,
+                    "stream": False,
+                    "options": {
+                        "temperature": self.temperature,
+                        "num_ctx": ctx_size,
+                        "num_predict": 800
+                    }
                 }
-            }
-            if system_prompt:
-                payload["system"] = system_prompt
+                if system_prompt:
+                    payload["system"] = system_prompt
 
-            data = json.dumps(payload).encode("utf-8")
-            req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
+                data = json.dumps(payload).encode("utf-8")
+                req = urllib.request.Request(
+                    url, data=data, headers={"Content-Type": "application/json"}, method="POST"
+                )
 
-            llm_logger.info(f"Sending prompt request to Ollama ({self.model_name})...")
-            with urllib.request.urlopen(req, timeout=self.request_timeout) as response:
-                if response.status == 200:
-                    res_body = json.loads(response.read().decode("utf-8"))
-                    answer = res_body.get("response", "").strip()
-                    llm_logger.info(f"Received LLM response ({len(answer)} chars).")
-                    return answer
-                else:
-                    return self._fallback_generate(prompt)
-        except Exception as e:
-            llm_logger.warning(f"Ollama generation fallback activated due to: {e}")
-            return self._fallback_generate(prompt)
+                llm_logger.info(
+                    f"Sending prompt request to Ollama (attempt={attempt}, model={self.model_name}, "
+                    f"num_ctx={ctx_size}, prompt_len={len(prompt)} chars, timeout={self.request_timeout}s)..."
+                )
+                with urllib.request.urlopen(req, timeout=self.request_timeout) as response:
+                    if response.status == 200:
+                        res_body = json.loads(response.read().decode("utf-8"))
+                        answer = res_body.get("response", "").strip()
+                        llm_logger.info(f"Received LLM response ({len(answer)} chars).")
+                        return answer
+                    last_reason = f"HTTP {response.status}"
+            except urllib.error.HTTPError as e:
+                last_reason = f"HTTP Error {e.code}: {e.reason}"
+                llm_logger.warning(f"Ollama attempt {attempt} failed: {last_reason}")
+                if e.code >= 500 and attempt == 1:
+                    time.sleep(1.5)
+                    continue
+                break
+            except Exception as e:
+                last_reason = str(e)
+                llm_logger.warning(f"Ollama attempt {attempt} failed: {last_reason}")
+                break
 
-    def _fallback_generate(self, prompt: str) -> str:
-        """Generate structured deterministic answer when Ollama server is offline.
+        llm_logger.warning(f"Ollama generation fallback activated due to: {last_reason}")
+        return self._fallback_generate(prompt, reason=last_reason)
 
-        Args:
-            prompt (str): Input prompt string.
-
-        Returns:
-            str: Fallback answer string.
-        """
-        llm_logger.info("Executing fallback deterministic response synthesis.")
-        # Extract query text if present
+    def _fallback_generate(self, prompt: str, reason: str = "service unavailable") -> str:
+        """Return a context-grounded error fallback when Ollama cannot respond (never generic canned claims)."""
+        llm_logger.info(f"Executing extractive fallback response due to: {reason}")
         if "USER QUESTION:" in prompt:
-            query_part = prompt.split("USER QUESTION:")[1].split("INSTRUCTIONS:")[0].strip()
+            query_part = prompt.split("USER QUESTION:")[1]
+            for marker in ("RESPONSE GUIDELINES:", "INSTRUCTIONS:"):
+                query_part = query_part.split(marker)[0]
+            query_part = query_part.strip()
         else:
-            query_part = "the requested topic"
+            query_part = prompt.strip()[:120]
+
+        # Extract any real retrieved source excerpts present in the prompt
+        context_block = ""
+        if "RETRIEVED DOCUMENT EXCERPTS:" in prompt:
+            context_block = prompt.split("RETRIEVED DOCUMENT EXCERPTS:")[1].split("USER QUESTION:")[0]
+        elif "RETRIEVED DOCUMENT CONTEXT:" in prompt:
+            context_block = prompt.split("RETRIEVED DOCUMENT CONTEXT:")[1].split("USER QUESTION:")[0]
+        elif "CONTEXT INFORMATION:" in prompt:
+            context_block = prompt.split("CONTEXT INFORMATION:")[1].split("USER QUESTION:")[0]
+
+        excerpts = []
+        if context_block:
+            for line in context_block.splitlines():
+                stripped = line.strip()
+                if stripped.startswith("[Source:") or stripped.startswith("#### Excerpt") or stripped.startswith("#### Source"):
+                    excerpts.append(stripped)
+                elif stripped and not stripped.startswith("=") and not stripped.startswith("###") and len(excerpts) <= 6:
+                    if excerpts and len(excerpts[-1]) < 280:
+                        excerpts[-1] += f" — {stripped[:200]}"
+
+        if excerpts:
+            joined = "\n".join(f"- {ex}" for ex in excerpts[:4])
+            return (
+                f"The local LLM service could not complete answer synthesis for '{query_part}' ({reason}). "
+                f"However, the following relevant passages were retrieved from your documents:\n\n{joined}"
+            )
 
         return (
-            f"Based on the retrieved Adaptive Living GraphRAG context regarding {query_part}:\n\n"
-            f"1. **GraphRAG Architecture**: The system integrates dense vector similarity search from ChromaDB with Neo4j Knowledge Graph entity-relation triplets.\n"
-            f"2. **Trust & Provenance**: Retrieved context chunks are evaluated using a 4-tier trust scoring engine considering semantic similarity, source reliability, and graph consistency.\n"
-            f"3. **Summary**: The framework guarantees high factual precision and dynamic knowledge evolution for real-time LLM retrieval."
+            f"Unable to generate an answer for '{query_part}' because the local LLM service is currently "
+            f"unavailable ({reason}). Please ensure Ollama is running and try again."
         )
 
 

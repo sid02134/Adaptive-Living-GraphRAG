@@ -4,7 +4,8 @@ File: retriever.py
 Purpose: Main GraphRAGRetriever pipeline orchestrating vector search, graph search, context fusion, and prompt building.
 """
 
-from typing import Dict, Any, Optional
+import sys
+from typing import Dict, Any, Optional, List
 from pathlib import Path
 try:
     from .config import Module3Config
@@ -68,7 +69,10 @@ class GraphRAGRetriever:
         self,
         query: str,
         top_k: int = Module3Config.TOP_K,
-        alpha: float = Module3Config.HYBRID_ALPHA
+        alpha: float = Module3Config.HYBRID_ALPHA,
+        document_id: Optional[str] = None,
+        filename: Optional[str] = None,
+        chat_history: Optional[List[Dict[str, str]]] = None
     ) -> Dict[str, Any]:
         """Run complete retrieval pipeline for input query.
 
@@ -76,25 +80,40 @@ class GraphRAGRetriever:
             query (str): User query text.
             top_k (int): Number of top chunks to retrieve.
             alpha (float): Hybrid weighting coefficient (vector score weight).
+            document_id (Optional[str]): Optional document_id filter.
+            filename (Optional[str]): Optional source filename filter.
+            chat_history (Optional[List[Dict[str, str]]]): Recent conversation turns.
 
         Returns:
             Dict[str, Any]: Complete retrieval result containing query, chunks, graph_context, context, prompt.
         """
-        logger.info(f"Running GraphRAG retrieval pipeline for query: '{query}'")
+        logger.info(
+            f"Running GraphRAG retrieval pipeline for query='{query}' "
+            f"(document_id={document_id}, filename={filename})"
+        )
 
         # 1. Execute Hybrid Search
-        hybrid_output = self.hybrid_retriever.retrieve(query, top_k=top_k, alpha=alpha)
+        hybrid_output = self.hybrid_retriever.retrieve(
+            query,
+            top_k=top_k,
+            alpha=alpha,
+            document_id=document_id,
+            filename=filename,
+            chat_history=chat_history
+        )
 
         # 2. Build Context String
         context_string = self.context_builder.build_context(hybrid_output)
 
         # 3. Assemble Prompt
-        prompt_output = self.prompt_builder.build_prompt(query, context_string)
+        prompt_output = self.prompt_builder.build_prompt(query, context_string, chat_history=chat_history)
 
         result = {
             "query": query,
             "top_k": top_k,
             "alpha": alpha,
+            "document_id": document_id,
+            "filename": filename,
             "retrieved_chunks": hybrid_output.get("chunks", []),
             "graph_context": hybrid_output.get("graph_context", {}),
             "query_entities": hybrid_output.get("query_entities", []),
@@ -102,7 +121,10 @@ class GraphRAGRetriever:
             "prompt": prompt_output
         }
 
-        logger.info("GraphRAG retrieval pipeline finished successfully.")
+        logger.info(
+            f"GraphRAG retrieval pipeline finished: chunks={len(result['retrieved_chunks'])}, "
+            f"context_len={len(context_string)} chars."
+        )
         return result
 
 

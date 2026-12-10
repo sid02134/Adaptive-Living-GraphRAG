@@ -1,5 +1,9 @@
 import api from './api';
 
+export const getIndexedDocuments = async () => {
+  return await api.get('/documents');
+};
+
 export const uploadDocument = async (file, onUploadProgress) => {
   const formData = new FormData();
   formData.append('file', file);

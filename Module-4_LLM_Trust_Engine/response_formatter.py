@@ -44,12 +44,8 @@ class ResponseFormatter:
         Returns:
             Dict[str, Any]: Standardized JSON-serializable API/Frontend response object.
         """
-        markdown_body = self.format_markdown_response(
-            answer=answer,
-            trust_evaluation=trust_evaluation,
-            citations=citations,
-            conflict_info=conflict_info
-        )
+        # Keep user-facing conversational markdown separate from technical trust/provenance telemetry
+        markdown_body = answer.strip() if isinstance(answer, str) else str(answer)
 
         formatted_response = {
             "query": query,
@@ -63,7 +59,9 @@ class ResponseFormatter:
             "sources": [
                 {
                     "rank": s.get("rank", idx + 1),
-                    "file_name": s.get("metadata", {}).get("source_file", "unknown"),
+                    "document_id": s.get("metadata", {}).get("document_id"),
+                    "file_name": s.get("metadata", {}).get("filename") or s.get("metadata", {}).get("source_file", "unknown"),
+                    "source_file": s.get("metadata", {}).get("filename") or s.get("metadata", {}).get("source_file", "unknown"),
                     "chunk_id": s.get("id", ""),
                     "score": s.get("hybrid_score", 0.0),
                     "preview": s.get("document", "")[:150] + "..." if len(s.get("document", "")) > 150 else s.get("document", "")

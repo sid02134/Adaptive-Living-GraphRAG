@@ -4,6 +4,7 @@ File: vector_retriever.py
 Purpose: Retrieve top-k semantic text chunks from ChromaDB.
 """
 
+import sys
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
@@ -90,12 +91,59 @@ class VectorRetriever:
         else:
             self.chroma_manager = chroma_manager
 
-    def retrieve(self, query: str, top_k: int = Module3Config.TOP_K) -> List[Dict[str, Any]]:
+    def _build_search_query(
+        self,
+        query: str,
+        chat_history: Optional[List[Dict[str, str]]] = None
+    ) -> str:
+        """Enrich short or pronoun-based follow-up queries with recent user context."""
+        if not chat_history:
+            return query
+
+        q_lower = query.lower().strip()
+        follow_up_markers = (
+            "it", "this", "that", "they", "them", "those", "these",
+            "more", "simpler", "simple", "explain again", "elaborate",
+            "what about", "how about", "why", "example", "step"
+        )
+        is_short = len(query.split()) <= 7
+        has_marker = any(f" {m}" in f" {q_lower} " for m in follow_up_markers)
+
+        if is_short or has_marker:
+            prev_user_msgs = [
+                str(m.get("content", "")).strip()
+                for m in chat_history
+                if m.get("role") == "user" and str(m.get("content", "")).strip()
+            ]
+            if prev_user_msgs:
+                return f"{prev_user_msgs[-1]} {query}"
+        return query
+
+    def _is_reference_noise(self, text: str) -> bool:
+        """Detect bibliography/reference-list chunks so summaries skip pure citation lists."""
+        if not text:
+            return True
+        lower = text.lower()
+        bracket_refs = sum(1 for i in range(1, 20) if f"[{i}]" in text)
+        doi_hits = lower.count("doi") + lower.count("arxiv") + lower.count("ieee")
+        return bracket_refs >= 3 or (doi_hits >= 3 and "references" in lower)
+
+    def retrieve(
+        self,
+        query: str,
+        top_k: int = Module3Config.TOP_K,
+        document_id: Optional[str] = None,
+        filename: Optional[str] = None,
+        chat_history: Optional[List[Dict[str, str]]] = None
+    ) -> List[Dict[str, Any]]:
         """Retrieve top-k semantically relevant chunks for a user query string.
 
         Args:
             query (str): User query string.
             top_k (int): Number of top results to return.
+            document_id (Optional[str]): Optional document_id metadata filter.
+            filename (Optional[str]): Optional source filename metadata filter.
+            chat_history (Optional[List[Dict[str, str]]]): Recent conversation turns for follow-up retrieval.
 
         Returns:
             List[Dict[str, Any]]: List of matching records containing id, document, metadata, distance, vector_score.
@@ -107,18 +155,84 @@ class VectorRetriever:
             return []
 
         try:
-            logger.info(f"Executing vector search for query: '{query}' (top_k={top_k})")
+            collection_name = getattr(self.chroma_manager, "collection_name", "unknown")
+            search_query = self._build_search_query(query, chat_history)
+            logger.info(
+                f"Executing vector search for query='{query}' (search_query='{search_query}', top_k={top_k}, "
+                f"collection='{collection_name}', document_id={document_id}, filename={filename})"
+            )
             if self.embedding_generator is not None:
-                query_vector = self.embedding_generator.generate_single_embedding(query)
+                query_vector = self.embedding_generator.generate_single_embedding(search_query)
             else:
                 # Fallback dummy embedding vector if missing generator
                 query_vector = [0.1] * 384
 
             if self.chroma_manager is not None:
-                results = self.chroma_manager.query_similarity(query_vector, n_results=top_k)
+                where: Optional[Dict[str, Any]] = None
+                if document_id:
+                    where = {"document_id": document_id}
+                elif filename:
+                    where = {"source_file": filename}
+
+                effective_k = max(top_k, 10) if where else top_k
+                results = self.chroma_manager.query_similarity(query_vector, n_results=effective_k, where=where)
+
+                # Fallback to source_file filter when document_id is absent on older indexed chunks
+                if not results and document_id and filename:
+                    where = {"source_file": filename}
+                    results = self.chroma_manager.query_similarity(query_vector, n_results=effective_k, where=where)
+
+                # For document-filtered broad queries (summary/objective/methodology/limitations/findings/conclusion),
+                # include representative beginning, middle, and ending chunks from the selected document.
+                broad_terms = (
+                    "summary", "summarize", "overview", "objective", "purpose",
+                    "method", "methodology", "limitation", "finding", "conclusion",
+                    "result", "simple", "explain", "this pdf", "this document", "uploaded"
+                )
+                if where and any(term in search_query.lower() for term in broad_terms):
+                    if hasattr(self.chroma_manager, "get_document_chunks"):
+                        all_doc_chunks = self.chroma_manager.get_document_chunks(where=where)
+                        non_ref = [c for c in all_doc_chunks if not self._is_reference_noise(c.get("document", ""))]
+                        pool = non_ref if non_ref else all_doc_chunks
+                        if pool:
+                            sample_indices = sorted({
+                                0,
+                                min(1, len(pool) - 1),
+                                min(2, len(pool) - 1),
+                                len(pool) // 3,
+                                (2 * len(pool)) // 3,
+                                max(0, len(pool) - 2),
+                                len(pool) - 1,
+                            })
+                            sampled = [pool[idx] for idx in sample_indices]
+                            seen_ids = {r.get("id") for r in results}
+                            for sc in sampled:
+                                if sc.get("id") not in seen_ids:
+                                    # Keep conservative base score so true high-similarity hits remain prioritized
+                                    sc["similarity_score"] = float(sc.get("similarity_score", 0.35))
+                                    results.append(sc)
+                                    seen_ids.add(sc.get("id"))
+
+                # Filter out pure reference-list noise unless user explicitly asked about references
+                if "reference" not in query.lower() and "bibliography" not in query.lower():
+                    filtered = [r for r in results if not self._is_reference_noise(r.get("document", ""))]
+                    if filtered:
+                        results = filtered
+
                 for r in results:
                     r["vector_score"] = r.get("similarity_score", 0.5)
-                logger.info(f"Vector search retrieved {len(results)} chunk(s).")
+
+                chunk_debug = [
+                    {
+                        "id": r.get("id"),
+                        "source": (r.get("metadata") or {}).get("source_file"),
+                        "score": round(float(r.get("vector_score", 0.0)), 4),
+                    }
+                    for r in results
+                ]
+                logger.info(
+                    f"Vector search retrieved {len(results)} chunk(s) from '{collection_name}': {chunk_debug}"
+                )
                 return results
             else:
                 logger.warning("ChromaManager not initialized. Returning empty vector results.")

@@ -22,9 +22,9 @@ export const ChatInput = ({ onSendMessage, loading }) => {
   };
 
   const samplePrompts = [
-    'What is the core architecture of the Adaptive Living GraphRAG framework?',
-    'How does the 4-tier Trust Engine compute source reliability?',
-    'What entity relationships exist between ChromaDB and Neo4j?',
+    'Give me a summary of this PDF in 5 points.',
+    'What is the main objective and methodology?',
+    'Explain this topic in simple language.',
   ];
 
   return (

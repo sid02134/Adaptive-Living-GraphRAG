@@ -127,48 +127,116 @@ class ChromaManager:
 
         try:
             if self.collection is not None:
-                self.collection.add(
-                    documents=chunks,
-                    embeddings=embeddings,
-                    metadatas=metadatas,
-                    ids=ids
+                if hasattr(self.collection, "upsert"):
+                    self.collection.upsert(
+                        documents=chunks,
+                        embeddings=embeddings,
+                        metadatas=metadatas,
+                        ids=ids
+                    )
+                else:
+                    self.collection.add(
+                        documents=chunks,
+                        embeddings=embeddings,
+                        metadatas=metadatas,
+                        ids=ids
+                    )
+                logger.info(
+                    f"Successfully stored {len(chunks)} chunks in ChromaDB collection '{self.collection_name}' "
+                    f"(collection total: {self.collection.count()})."
                 )
-                logger.info(f"Successfully added {len(chunks)} chunks to ChromaDB collection '{self.collection_name}'.")
             else:
+                existing_by_id = {item["id"]: idx for idx, item in enumerate(self.fallback_data)}
                 for chunk, emb, meta, cid in zip(chunks, embeddings, metadatas, ids):
-                    self.fallback_data.append({
+                    record = {
                         "id": cid,
                         "document": chunk,
                         "embedding": emb,
                         "metadata": meta
-                    })
-                logger.info(f"Added {len(chunks)} chunks to fallback vector store.")
+                    }
+                    if cid in existing_by_id:
+                        self.fallback_data[existing_by_id[cid]] = record
+                    else:
+                        existing_by_id[cid] = len(self.fallback_data)
+                        self.fallback_data.append(record)
+                logger.info(f"Stored {len(chunks)} chunks in fallback vector store.")
             return ids
         except Exception as e:
             logger.error(f"Failed to add chunks to ChromaDB: {e}")
             raise ChromaDBError(f"ChromaDB insertion error: {e}") from e
 
+    def delete_by_source(self, source_file: str) -> int:
+        """Delete existing chunks belonging to a given filename before re-indexing."""
+        if not source_file:
+            return 0
+        try:
+            if self.collection is not None:
+                existing = self.collection.get(where={"source_file": source_file}, include=[])
+                ids = existing.get("ids", []) if existing else []
+                if ids:
+                    self.collection.delete(ids=ids)
+                    logger.info(f"Removed {len(ids)} previous chunks for '{source_file}' from '{self.collection_name}'.")
+                return len(ids)
+            elif hasattr(self, "fallback_data"):
+                before = len(self.fallback_data)
+                self.fallback_data = [
+                    item for item in self.fallback_data
+                    if item.get("metadata", {}).get("source_file") != source_file
+                ]
+                return before - len(self.fallback_data)
+        except Exception as e:
+            logger.warning(f"Could not clean previous chunks for '{source_file}': {e}")
+        return 0
+
+    def _matches_where(self, metadata: Dict[str, Any], where: Optional[Dict[str, Any]]) -> bool:
+        """Evaluate a Chroma-style metadata filter against an in-memory metadata dict."""
+        if not where:
+            return True
+        for key, val in where.items():
+            if key == "$and" and isinstance(val, list):
+                return all(self._matches_where(metadata, sub) for sub in val)
+            if key == "$or" and isinstance(val, list):
+                return any(self._matches_where(metadata, sub) for sub in val)
+            if metadata.get(key) != val:
+                return False
+        return True
+
     def query_similarity(
         self,
         query_embedding: List[float],
-        n_results: int = 5
+        n_results: int = 5,
+        where: Optional[Dict[str, Any]] = None
     ) -> List[Dict[str, Any]]:
-        """Query ChromaDB for vector similarity matching.
+        """Query ChromaDB for vector similarity matching, optionally filtered by metadata.
 
         Args:
             query_embedding (List[float]): Query vector embedding.
             n_results (int): Number of top results to retrieve.
+            where (Optional[Dict[str, Any]]): Optional ChromaDB metadata filter (e.g. {"source_file": "..."}).
 
         Returns:
             List[Dict[str, Any]]: List of matching records containing id, document, distance, similarity, metadata.
         """
         try:
             if self.collection is not None:
-                results = self.collection.query(
-                    query_embeddings=[query_embedding],
-                    n_results=n_results,
-                    include=["documents", "metadatas", "distances"]
-                )
+                available_count = self.collection.count()
+                if where:
+                    matched = self.collection.get(where=where, include=[])
+                    available_count = len(matched.get("ids", [])) if matched else 0
+
+                if available_count == 0:
+                    return []
+
+                effective_n = max(1, min(int(n_results), available_count))
+                query_kwargs: Dict[str, Any] = {
+                    "query_embeddings": [query_embedding],
+                    "n_results": effective_n,
+                    "include": ["documents", "metadatas", "distances"],
+                }
+                if where:
+                    query_kwargs["where"] = where
+
+                results = self.collection.query(**query_kwargs)
 
                 formatted = []
                 if results and "ids" in results and results["ids"]:
@@ -189,21 +257,93 @@ class ChromaManager:
                         })
                 return formatted
             else:
-                return self._fallback_query(query_embedding, n_results)
+                return self._fallback_query(query_embedding, n_results, where=where)
         except Exception as e:
             logger.error(f"ChromaDB query failed: {e}")
             raise ChromaDBError(f"ChromaDB query error: {e}") from e
 
-    def _fallback_query(self, query_embedding: List[float], n_results: int) -> List[Dict[str, Any]]:
-        """Perform fallback cosine similarity calculation across fallback store.
+    def get_document_chunks(
+        self,
+        where: Dict[str, Any],
+        limit: Optional[int] = None
+    ) -> List[Dict[str, Any]]:
+        """Fetch ordered chunks belonging to a specific document filter."""
+        if not where:
+            return []
+        try:
+            items: List[Dict[str, Any]] = []
+            if self.collection is not None:
+                res = self.collection.get(where=where, include=["documents", "metadatas"])
+                ids = res.get("ids", []) if res else []
+                docs = res.get("documents", []) if res else []
+                metas = res.get("metadatas", []) if res else []
+                for cid, doc, meta in zip(ids, docs, metas):
+                    items.append({
+                        "id": cid,
+                        "document": doc,
+                        "metadata": meta or {},
+                        "distance": 0.0,
+                        "similarity_score": 0.5,
+                    })
+            elif hasattr(self, "fallback_data"):
+                for row in self.fallback_data:
+                    meta = row.get("metadata", {}) or {}
+                    if self._matches_where(meta, where):
+                        items.append({
+                            "id": row["id"],
+                            "document": row["document"],
+                            "metadata": meta,
+                            "distance": 0.0,
+                            "similarity_score": 0.5,
+                        })
 
-        Args:
-            query_embedding (List[float]): Query vector.
-            n_results (int): Number of top matches.
+            items.sort(key=lambda x: int((x.get("metadata") or {}).get("chunk_index", 0)))
+            if limit is not None:
+                return items[:limit]
+            return items
+        except Exception as e:
+            logger.warning(f"Failed to fetch filtered document chunks ({where}): {e}")
+            return []
 
-        Returns:
-            List[Dict[str, Any]]: Top matches list.
-        """
+    def list_documents(self) -> List[Dict[str, Any]]:
+        """List indexed PDF documents stored in the ChromaDB collection."""
+        docs_map: Dict[str, Dict[str, Any]] = {}
+        try:
+            if self.collection is not None:
+                res = self.collection.get(include=["metadatas"])
+                metas = res.get("metadatas", []) if res else []
+            else:
+                metas = [item.get("metadata", {}) for item in getattr(self, "fallback_data", [])]
+
+            for meta in metas:
+                if not meta:
+                    continue
+                fname = meta.get("filename") or meta.get("source_file") or ""
+                if not fname.lower().endswith(".pdf"):
+                    continue
+                doc_id = meta.get("document_id") or fname
+                if fname not in docs_map:
+                    docs_map[fname] = {
+                        "document_id": doc_id,
+                        "filename": fname,
+                        "chunk_count": 0,
+                    }
+                if meta.get("document_id") and docs_map[fname]["document_id"] == fname:
+                    docs_map[fname]["document_id"] = meta["document_id"]
+                docs_map[fname]["chunk_count"] += 1
+
+            return sorted(docs_map.values(), key=lambda d: d["filename"].lower())
+        except Exception as e:
+            logger.warning(f"Could not list indexed documents from ChromaDB: {e}")
+            return []
+
+    def _fallback_query(
+        self,
+        query_embedding: List[float],
+        n_results: int,
+        where: Optional[Dict[str, Any]] = None
+    ) -> List[Dict[str, Any]]:
+        """Perform fallback cosine similarity calculation across fallback store."""
         import numpy as np
         if not hasattr(self, "fallback_data") or not self.fallback_data:
             return []
@@ -213,6 +353,9 @@ class ChromaManager:
 
         scored = []
         for item in self.fallback_data:
+            meta = item.get("metadata", {}) or {}
+            if not self._matches_where(meta, where):
+                continue
             c_vec = np.array(item["embedding"])
             c_norm = np.linalg.norm(c_vec)
             if q_norm > 0 and c_norm > 0:
@@ -223,7 +366,7 @@ class ChromaManager:
             scored.append({
                 "id": item["id"],
                 "document": item["document"],
-                "metadata": item["metadata"],
+                "metadata": meta,
                 "distance": dist,
                 "similarity_score": sim
             })

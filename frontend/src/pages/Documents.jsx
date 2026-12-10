@@ -39,9 +39,9 @@ export const Documents = () => {
       <div className="glass-panel p-6 rounded-3xl border border-slate-800 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800">
           <div>
-            <h3 className="font-bold text-sm text-slate-200">Uploaded in This Session</h3>
+            <h3 className="font-bold text-sm text-slate-200">Indexed Document Library</h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Showing {filteredDocs.length} of {uploadedDocuments.length} uploaded documents
+              Showing {filteredDocs.length} of {uploadedDocuments.length} indexed documents
             </p>
           </div>
 
@@ -59,7 +59,7 @@ export const Documents = () => {
 
         {filteredDocs.length === 0 ? (
           <EmptyState
-            title="No documents uploaded in this session"
+            title="No indexed documents found"
             message="Upload a PDF above to process its text, extract entities, and make it available for AI Chat."
             icon={FileText}
           />

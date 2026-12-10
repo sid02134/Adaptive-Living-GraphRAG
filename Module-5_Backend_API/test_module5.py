@@ -103,6 +103,64 @@ def test_trust_endpoint():
     print("[PASSED] GET /api/v1/trust test")
 
 
+def test_documents_endpoint():
+    """Test GET /api/v1/documents lists indexed documents."""
+    from fastapi.testclient import TestClient
+    client = TestClient(app)
+    res = client.get("/api/v1/documents")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "success"
+    assert isinstance(body["documents"], list)
+    print("[PASSED] GET /api/v1/documents test")
+
+
+def test_empty_pdf_upload_rejected():
+    """Test empty/scanned PDF upload returns HTTP 422 rather than false success."""
+    import io
+    from fastapi.testclient import TestClient
+    client = TestClient(app)
+    empty_pdf = (
+        b"%PDF-1.4\n1 0 obj<<>>endobj\n2 0 obj<< /Type /Catalog /Pages 3 0 R >>endobj\n"
+        b"3 0 obj<< /Type /Pages /Kids [4 0 R] /Count 1 >>endobj\n"
+        b"4 0 obj<< /Type /Page /Parent 3 0 R /MediaBox [0 0 200 200] >>endobj\n"
+        b"xref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000028 00000 n \n"
+        b"0000000077 00000 n \n0000000134 00000 n \n"
+        b"trailer<< /Size 5 /Root 2 0 R >>\nstartxref\n207\n%%EOF"
+    )
+    tmp_name = "_tmp_empty_scan_check.pdf"
+    try:
+        res = client.post(
+            "/api/v1/upload",
+            files={"file": (tmp_name, io.BytesIO(empty_pdf), "application/pdf")}
+        )
+        assert res.status_code == 422
+    finally:
+        (ROOT_DIR / "data" / "pdfs" / tmp_name).unlink(missing_ok=True)
+    print("[PASSED] Empty/scanned PDF upload rejection test")
+
+
+def test_document_filtered_ask_endpoint():
+    """Test POST /api/v1/ask restricts citations when filename filter is provided."""
+    from fastapi.testclient import TestClient
+    client = TestClient(app)
+    target_file = "IEEE_Paper_Template_NCCI2026_NEW (1).pdf"
+    res = client.post(
+        "/api/v1/ask",
+        json={
+            "query": "What is the main objective of this document?",
+            "top_k": 3,
+            "alpha": 0.6,
+            "filename": target_file
+        }
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["citations"]) > 0
+    assert all(c["source_file"] == target_file for c in data["citations"])
+    print("[PASSED] Document-filtered POST /api/v1/ask test")
+
+
 if __name__ == "__main__":
     print("\nRunning Module 5 API Integration Tests...\n" + "=" * 50)
     test_root_endpoint()
@@ -111,4 +169,7 @@ if __name__ == "__main__":
     test_graph_endpoint()
     test_dashboard_endpoint()
     test_trust_endpoint()
+    test_documents_endpoint()
+    test_empty_pdf_upload_rejected()
+    test_document_filtered_ask_endpoint()
     print("=" * 50 + "\nAll Module 5 API Tests Passed Successfully!\n")

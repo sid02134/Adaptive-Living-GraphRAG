@@ -67,14 +67,20 @@ async def ask_question(
         )
 
     try:
-        logger.info(f"Processing API query: '{payload.query}' (top_k={payload.top_k}, alpha={payload.alpha})")
+        logger.info(
+            f"Processing API query: '{payload.query}' (top_k={payload.top_k}, alpha={payload.alpha}, "
+            f"document_id={payload.document_id}, filename={payload.filename})"
+        )
         top_k = payload.top_k if payload.top_k is not None else 5
         alpha = payload.alpha if payload.alpha is not None else 0.6
 
         result = gen.generate_answer(
             query=payload.query.strip(),
             top_k=top_k,
-            alpha=alpha
+            alpha=alpha,
+            document_id=payload.document_id,
+            filename=payload.filename,
+            chat_history=payload.chat_history
         )
 
         if not result or "answer" not in result:

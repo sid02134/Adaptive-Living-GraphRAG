@@ -38,7 +38,7 @@ class ContextBuilder:
         max_context_length (int): Maximum character length of context block.
     """
 
-    def __init__(self, max_context_length: int = 4000) -> None:
+    def __init__(self, max_context_length: int = 6500) -> None:
         """Initialize ContextBuilder with length limit.
 
         Args:
@@ -72,32 +72,29 @@ class ContextBuilder:
                 lines.append("No relevant document text chunks found.\n")
             else:
                 for idx, chunk in enumerate(chunks, start=1):
-                    doc_name = chunk.get("metadata", {}).get("source_file", "unknown_source.pdf")
-                    score = chunk.get("hybrid_score", 0.0)
+                    meta = chunk.get("metadata", {}) or {}
+                    doc_name = meta.get("filename") or meta.get("source_file", "unknown_source.pdf")
                     text = chunk.get("document", "").strip()
 
-                    lines.append(f"#### Source [{idx}]: {doc_name} (Relevance Score: {score:.2f})")
-                    lines.append(f"```{text}```\n")
+                    lines.append(f"[Source: {doc_name}]")
+                    lines.append(f"{text}\n")
 
-            # Append Graph Subgraph Knowledge
+            # Append Graph Subgraph Knowledge only when real entities/triplets exist
             nodes = graph_context.get("nodes", [])
             edges = graph_context.get("edges", [])
 
-            lines.append("### KNOWLEDGE GRAPH CONNECTIONS\n")
-            if query_entities:
-                lines.append(f"**Identified Entities/Keywords:** {', '.join(query_entities)}")
-
-            if nodes:
-                entity_labels = [f"{n['id']} ({n.get('label', 'Entity')})" for n in nodes[:15]]
-                lines.append(f"**Connected Knowledge Graph Nodes:** {', '.join(entity_labels)}")
-
-            if edges:
-                triplets = [f"({e['source']}) --[{e['relationship']}]--> ({e['target']})" for e in edges[:10]]
-                lines.append("**Semantic Knowledge Triplets:**")
-                for trip in triplets:
-                    lines.append(f"- {trip}")
-            else:
-                lines.append("No entity-relation triplets retrieved for this query.")
+            if nodes or edges:
+                lines.append("### KNOWLEDGE GRAPH CONNECTIONS\n")
+                if query_entities:
+                    lines.append(f"**Related Concepts:** {', '.join(query_entities)}")
+                if nodes:
+                    entity_labels = [f"{n['id']} ({n.get('label', 'Entity')})" for n in nodes[:15]]
+                    lines.append(f"**Connected Entities:** {', '.join(entity_labels)}")
+                if edges:
+                    triplets = [f"({e['source']}) --[{e['relationship']}]--> ({e['target']})" for e in edges[:10]]
+                    lines.append("**Relationships:**")
+                    for trip in triplets:
+                        lines.append(f"- {trip}")
 
             full_context = "\n".join(lines)
             if len(full_context) > self.max_context_length:
