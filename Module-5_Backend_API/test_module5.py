@@ -183,6 +183,61 @@ def test_documents_endpoint():
     print("[PASSED] GET /api/v1/documents test")
 
 
+def test_documents_endpoint_includes_per_document_entity_counts(monkeypatch):
+    """Return Neo4j counts, including zero, alongside the existing Chroma document metadata."""
+    upload_mod = importlib.import_module("Module-5_Backend_API.upload_api")
+    chroma_mod = importlib.import_module("Module-2_Knowledge_Representation.chroma_manager")
+    graph_api_mod = importlib.import_module("Module-5_Backend_API.graph_api")
+
+    class FakeChroma:
+        collection_name = "graphrag_chunks"
+
+        def list_documents(self):
+            return [
+                {"document_id": "doc-a", "filename": "a.pdf", "chunk_count": 177},
+                {"document_id": "doc-b", "filename": "b.pdf", "chunk_count": 678},
+            ]
+
+    class FakeNeo4j:
+        def get_document_entity_counts(self, documents):
+            assert len(documents) == 2
+            return {"doc-a": 35, "doc-b": 0}
+
+    monkeypatch.setattr(chroma_mod, "ChromaManager", FakeChroma)
+    monkeypatch.setattr(graph_api_mod, "_get_neo4j_manager", lambda: FakeNeo4j())
+
+    response = asyncio.run(upload_mod.list_indexed_documents())
+    assert response["entity_counts_available"] is True
+    assert [doc["entities_extracted"] for doc in response["documents"]] == [35, 0]
+    assert all(doc["entity_count_available"] for doc in response["documents"])
+    assert response["documents"][0]["chunk_count"] == 177
+
+
+def test_documents_endpoint_marks_neo4j_entity_counts_unavailable(monkeypatch):
+    """Do not misrepresent missing graph counts as zero when Neo4j is unavailable."""
+    upload_mod = importlib.import_module("Module-5_Backend_API.upload_api")
+    chroma_mod = importlib.import_module("Module-2_Knowledge_Representation.chroma_manager")
+    graph_api_mod = importlib.import_module("Module-5_Backend_API.graph_api")
+
+    class FakeChroma:
+        collection_name = "graphrag_chunks"
+
+        def list_documents(self):
+            return [{"document_id": "doc-a", "filename": "a.pdf", "chunk_count": 177}]
+
+    class FakeNeo4j:
+        def get_document_entity_counts(self, _documents):
+            return None
+
+    monkeypatch.setattr(chroma_mod, "ChromaManager", FakeChroma)
+    monkeypatch.setattr(graph_api_mod, "_get_neo4j_manager", lambda: FakeNeo4j())
+
+    response = asyncio.run(upload_mod.list_indexed_documents())
+    assert response["entity_counts_available"] is False
+    assert response["documents"][0]["entities_extracted"] is None
+    assert response["documents"][0]["entity_count_available"] is False
+
+
 def test_empty_pdf_upload_rejected():
     """Test empty/scanned PDF upload returns HTTP 422 rather than false success."""
     import io
@@ -256,6 +311,36 @@ def test_graph_sync_distinguishes_fallback_mode(monkeypatch):
     assert res["persisted"] is False
     assert res["storage_mode"] == "memory_fallback"
     print("[PASSED] Graph sync fallback-reporting test")
+
+
+def test_evolution_offline_never_reports_persisted():
+    """Ensure IncrementalGraphUpdater explicitly reports non-persistence when Neo4j is offline."""
+    nm_mod = importlib.import_module("Module-2_Knowledge_Representation.neo4j_manager")
+    iu_mod = importlib.import_module("Module-6_Dynamic_Knowledge_Evolution.incremental_graph_updater")
+    models_mod = importlib.import_module("Module-6_Dynamic_Knowledge_Evolution.models")
+
+    offline_nm = nm_mod.Neo4jManager(
+        uri="bolt://127.0.0.1:17999",
+        username="neo4j",
+        password="invalid",
+        max_retries=1,
+        retry_delay=0.0,
+        connection_timeout=0.5,
+    )
+    updater = iu_mod.IncrementalGraphUpdater(neo4j_manager=offline_nm)
+    claim = models_mod.KnowledgeClaim(
+        id="offline_test_01",
+        subject="TestSub",
+        predicate="uses",
+        object="TestObj",
+        source="unit_test",
+    )
+    res = updater.apply_claim_update(claim, models_mod.EvolutionDecisionType.ADD)
+    assert res["neo4j_persisted"] is False
+    assert res["neo4j_status"] == "offline_not_persisted"
+    assert res["storage_mode"] == "memory_fallback"
+    assert "warning" in res
+    print("[PASSED] Evolution offline non-persistence reporting test")
 
 
 if __name__ == "__main__":

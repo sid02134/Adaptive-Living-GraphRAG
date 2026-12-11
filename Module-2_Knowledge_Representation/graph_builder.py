@@ -161,13 +161,16 @@ class GraphBuilder:
             )
 
             # 4. Extract Entities, Topics, Keywords, & Build Evidence-Backed Graph Relationships
+            document_entities = set()
             for idx_c, (chunk_id, chunk_text) in enumerate(zip(chunk_ids, chunks)):
                 entities = self.entity_extractor.extract_entities(chunk_text)
                 keywords = self.entity_extractor.extract_keywords(chunk_text)
                 topics = self.entity_extractor.extract_topics(chunk_text)
                 page_num = chunk_pages[idx_c] if idx_c < len(chunk_pages) and isinstance(chunk_pages[idx_c], int) else None
 
-                total_entities += len(entities)
+                document_entities.update(
+                    entity["name"] for entity in entities if entity.get("name")
+                )
 
                 try:
                     chunk_rels = self.relationship_builder.build_chunk_relationships(
@@ -192,6 +195,7 @@ class GraphBuilder:
                 for rel_key, rel_list in chunk_rels.items():
                     all_relationships[rel_key].extend(rel_list)
 
+            total_entities += len(document_entities)
             total_chunks += len(chunks)
 
         # 5. Insert Relationships into Neo4j

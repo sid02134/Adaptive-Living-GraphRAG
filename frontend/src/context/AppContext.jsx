@@ -47,6 +47,8 @@ export const AppProvider = ({ children }) => {
 
   // Indexed documents available in the knowledge base
   const [uploadedDocuments, setUploadedDocuments] = useState([]);
+  const [documentsLoading, setDocumentsLoading] = useState(true);
+  const [documentsError, setDocumentsError] = useState(null);
 
   // Multi-document selection (empty = search all indexed documents)
   const [selectedDocuments, setSelectedDocuments] = useState([]);
@@ -70,6 +72,8 @@ export const AppProvider = ({ children }) => {
   const [queryHistory, setQueryHistory] = useState([]);
 
   const refreshDocuments = useCallback(async () => {
+    setDocumentsLoading(true);
+    setDocumentsError(null);
     try {
       const res = await getIndexedDocuments();
       if (Array.isArray(res?.documents)) {
@@ -79,14 +83,18 @@ export const AppProvider = ({ children }) => {
             document_id: doc.document_id,
             filename: doc.filename,
             chunks_processed: doc.chunk_count,
-            entities_extracted: null,
+            entities_extracted: doc.entities_extracted ?? null,
             upload_date: null,
             status: 'Indexed',
           }))
         );
+      } else {
+        throw new Error('The document listing response was invalid.');
       }
-    } catch {
-      // Keep current session list if backend is temporarily unreachable
+    } catch (error) {
+      setDocumentsError(error.message || 'Could not load indexed documents.');
+    } finally {
+      setDocumentsLoading(false);
     }
   }, []);
 
@@ -149,7 +157,10 @@ export const AppProvider = ({ children }) => {
       document_id: docInfo.document_id || null,
       filename: docInfo.filename,
       chunks_processed: docInfo.chunks_processed || 0,
-      entities_extracted: docInfo.entities_extracted || 0,
+      entities_extracted:
+        docInfo.neo4j_persisted === false
+          ? null
+          : (typeof docInfo.entities_extracted === 'number' ? docInfo.entities_extracted : null),
       upload_date: new Date().toISOString(),
       status: 'Indexed',
     };
@@ -191,6 +202,8 @@ export const AppProvider = ({ children }) => {
         settings,
         setSettings,
         uploadedDocuments,
+        documentsLoading,
+        documentsError,
         refreshDocuments,
         addDocument,
         selectedDocument,

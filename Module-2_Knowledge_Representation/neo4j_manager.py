@@ -6,6 +6,8 @@ Purpose: Neo4j graph database manager supporting node/edge batching, indexes, an
 
 import re
 import sys
+import time
+import threading
 from typing import List, Dict, Any, Optional
 from pathlib import Path
 try:
@@ -65,7 +67,10 @@ class Neo4jManager:
         uri: str = Module2Config.NEO4J_URI,
         username: str = Module2Config.NEO4J_USERNAME,
         password: str = Module2Config.NEO4J_PASSWORD,
-        database: str = Module2Config.NEO4J_DATABASE
+        database: str = Module2Config.NEO4J_DATABASE,
+        connection_timeout: float = Module2Config.NEO4J_CONNECTION_TIMEOUT,
+        max_retries: int = Module2Config.NEO4J_MAX_RETRIES,
+        retry_delay: float = Module2Config.NEO4J_RETRY_DELAY,
     ) -> None:
         """Initialize Neo4jManager with connection credentials.
 
@@ -79,8 +84,16 @@ class Neo4jManager:
         self.username = username
         self.password = password
         self.database = database
+        self.connection_timeout = connection_timeout
+        self.max_retries = max(1, int(max_retries))
+        self.retry_delay = max(0.0, float(retry_delay))
         self.driver = None
         self._fallback_mode = False
+        self._conn_lock = threading.Lock()
+        self._last_reconnect_attempt = 0.0
+        self._last_verified_at = 0.0
+        self._reconnect_cooldown = 1.5
+        self._init_fallback_graph()
         self._init_connection()
 
     def verify_connectivity(self) -> None:
@@ -88,30 +101,95 @@ class Neo4jManager:
         if self.driver is None or self._fallback_mode:
             raise Neo4jConnectionError("Neo4j driver is unavailable.")
         self.driver.verify_connectivity()
+        self._last_verified_at = time.monotonic()
 
-    def _init_connection(self) -> None:
-        """Connect to Neo4j database and create initial indexes."""
+    def ensure_connected(self, force: bool = False) -> bool:
+        """Ensure an active Neo4j driver connection, reconnecting cleanly when Neo4j recovers."""
+        with self._conn_lock:
+            now = time.monotonic()
+            if self.driver is not None and not self._fallback_mode:
+                if not force and (now - self._last_verified_at) < 5.0:
+                    return True
+                try:
+                    self.driver.verify_connectivity()
+                    self._last_verified_at = time.monotonic()
+                    return True
+                except Exception as exc:
+                    logger.warning(
+                        "Lost connection to Neo4j (error type: %s). Attempting reconnect...",
+                        type(exc).__name__,
+                    )
+                    self._close_driver_silently()
+                    self._fallback_mode = True
+            elif not force and (now - self._last_reconnect_attempt) < self._reconnect_cooldown:
+                return False
+
+            self._last_reconnect_attempt = time.monotonic()
+            return self._init_connection(retries=1 if not force else self.max_retries)
+
+    def _close_driver_silently(self) -> None:
+        """Safely close any existing Neo4j driver without raising."""
+        if self.driver is not None:
+            try:
+                self.driver.close()
+            except Exception:
+                pass
+            self.driver = None
+
+    def _init_connection(self, retries: Optional[int] = None) -> bool:
+        """Connect to Neo4j database with bounded retries and create initial indexes."""
+        attempts = max(1, retries if retries is not None else self.max_retries)
+        last_error: Optional[Exception] = None
+
         try:
             from neo4j import GraphDatabase
-            logger.info(f"Connecting to Neo4j database at: {self.uri}")
-            self.driver = GraphDatabase.driver(self.uri, auth=(self.username, self.password))
-            self.verify_connectivity()
-            logger.info("Successfully connected to Neo4j.")
-            self._create_indexes()
-        except Exception as e:
-            logger.warning(
-                "Could not connect to Neo4j database (error type: %s). "
-                "Operating in lightweight graph fallback mode.",
-                type(e).__name__
-            )
-            self.driver = None
+        except Exception as exc:
+            logger.warning("Neo4j Python driver unavailable (error type: %s).", type(exc).__name__)
+            self._close_driver_silently()
             self._fallback_mode = True
-            self._init_fallback_graph()
+            return False
+
+        for attempt in range(1, attempts + 1):
+            self._close_driver_silently()
+            try:
+                logger.info(
+                    "Connecting to Neo4j database at %s (database='%s', attempt %s/%s).",
+                    self.uri,
+                    self.database,
+                    attempt,
+                    attempts,
+                )
+                self.driver = GraphDatabase.driver(
+                    self.uri,
+                    auth=(self.username, self.password),
+                    connection_timeout=self.connection_timeout,
+                    max_connection_lifetime=3600,
+                )
+                self._fallback_mode = False
+                self.verify_connectivity()
+                logger.info("Successfully connected to Neo4j (database='%s').", self.database)
+                self._create_indexes()
+                return True
+            except Exception as exc:
+                last_error = exc
+                self._close_driver_silently()
+                self._fallback_mode = True
+                if attempt < attempts and self.retry_delay > 0:
+                    time.sleep(self.retry_delay)
+
+        logger.warning(
+            "Could not connect to Neo4j database (error type: %s). "
+            "Operating in temporary in-memory graph fallback mode.",
+            type(last_error).__name__ if last_error else "UnknownError",
+        )
+        return False
 
     def _init_fallback_graph(self) -> None:
-        """Initialize in-memory fallback graph store."""
-        self.nodes = {}  # (type, id) -> properties
-        self.edges = []  # dict of edge properties
+        """Initialize in-memory fallback graph store if not already populated."""
+        if not hasattr(self, "nodes") or not isinstance(self.nodes, dict):
+            self.nodes = {}  # (type, id) -> properties
+        if not hasattr(self, "edges") or not isinstance(self.edges, list):
+            self.edges = []  # dict of edge properties
 
     def _create_indexes(self) -> None:
         """Create Cypher database indexes for fast query execution."""
@@ -137,7 +215,8 @@ class Neo4jManager:
         Returns an explicit storage status dict distinguishing persistent Neo4j
         writes from in-memory fallback writes.
         """
-        if self._fallback_mode:
+        self.ensure_connected()
+        if self._fallback_mode or self.driver is None:
             self._fallback_batch_insert(relationships_dict)
             return {
                 "persistent": False,
@@ -243,9 +322,62 @@ class Neo4jManager:
                 f"Neo4j batch execution failed (error type: {type(e).__name__})."
             ) from e
 
+    def get_document_entity_counts(
+        self, documents: List[Dict[str, Any]]
+    ) -> Optional[Dict[str, Optional[int]]]:
+        """Return distinct entities connected to each document's chunks in one query."""
+        self.ensure_connected()
+        if self._fallback_mode or self.driver is None:
+            return None
+
+        document_rows = [
+            {
+                "document_id": str(document.get("document_id") or document.get("filename") or ""),
+                "filename": str(document.get("filename") or ""),
+                "chunk_count": document.get("chunk_count"),
+            }
+            for document in documents
+            if document.get("document_id") or document.get("filename")
+        ]
+        if not document_rows:
+            return {}
+
+        query = """
+        UNWIND $documents AS document
+        OPTIONAL MATCH (chunk:Chunk)
+        WHERE chunk.id STARTS WITH document.document_id + '_chunk_'
+           OR chunk.source_document = document.filename
+        OPTIONAL MATCH (chunk)-[:MENTIONS]->(entity:Entity)
+        RETURN document.document_id AS document_id,
+               count(DISTINCT chunk) AS graph_chunk_count,
+               count(DISTINCT entity) AS entity_count
+        """
+        with self.driver.session(database=self.database) as session:
+            result = session.run(query, documents=document_rows)
+            expected_chunk_counts = {
+                document["document_id"]: document["chunk_count"]
+                for document in document_rows
+            }
+            counts = {}
+            for row in result:
+                document_id = row["document_id"]
+                expected_chunk_count = expected_chunk_counts.get(document_id)
+                graph_chunk_count = int(row["graph_chunk_count"])
+                counts[document_id] = (
+                    int(row["entity_count"])
+                    if expected_chunk_count is None or graph_chunk_count == expected_chunk_count
+                    else None
+                )
+
+        return {
+            row["document_id"]: counts.get(row["document_id"])
+            for row in document_rows
+        }
+
     def query_subgraph(self, entity_names: List[str], max_depth: int = 2) -> Dict[str, Any]:
         """Retrieve entity subgraphs with semantic labels and evidence properties."""
-        if self._fallback_mode:
+        self.ensure_connected()
+        if self._fallback_mode or self.driver is None:
             return self._fallback_query_subgraph(entity_names)
 
         lower_names = [n.lower() for n in entity_names if n]
@@ -321,7 +453,8 @@ class Neo4jManager:
         limit: int = 120,
     ) -> Dict[str, Any]:
         """Return real Entities & typed relationships from Neo4j (or fallback) with optional filters."""
-        if self._fallback_mode:
+        self.ensure_connected()
+        if self._fallback_mode or self.driver is None:
             return self._fallback_graph_overview(
                 query_entity=query_entity,
                 entity_type=entity_type,
@@ -438,6 +571,8 @@ class Neo4jManager:
                 }
         except Exception as e:
             logger.error("Failed to fetch Neo4j graph overview (error type: %s).", type(e).__name__)
+            self._close_driver_silently()
+            self._fallback_mode = True
             return {"nodes": [], "edges": [], "source_documents": [], "entity_types": [], "source": "neo4j:error"}
 
     def _fallback_batch_insert(self, relationships_dict: Dict[str, List[Dict[str, Any]]]) -> None:

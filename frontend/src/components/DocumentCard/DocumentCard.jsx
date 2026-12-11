@@ -2,6 +2,10 @@ import React from 'react';
 import { FileText, Layers, GitFork, Clock, CheckCircle2 } from 'lucide-react';
 
 export const DocumentCard = ({ doc }) => {
+  const entityCount = typeof doc.entities_extracted === 'number'
+    ? doc.entities_extracted
+    : 'Unavailable';
+
   return (
     <div className="glass-panel-interactive p-4 rounded-xl flex flex-col justify-between">
       <div className="flex items-start justify-between gap-3">
@@ -37,13 +41,13 @@ export const DocumentCard = ({ doc }) => {
         <div className="flex items-center gap-2 text-[var(--text-secondary)]">
           <Layers className="w-4 h-4 text-[var(--accent-primary)]" />
           <span>
-            Chunks: <strong className="text-[var(--text-primary)] font-mono">{doc.chunks_processed || '—'}</strong>
+            Chunks: <strong className="text-[var(--text-primary)] font-mono">{doc.chunks_processed ?? 'Unavailable'}</strong>
           </span>
         </div>
         <div className="flex items-center gap-2 text-[var(--text-secondary)]">
           <GitFork className="w-4 h-4 text-purple-600" />
           <span>
-            Entities: <strong className="text-[var(--text-primary)] font-mono">{doc.entities_extracted || '—'}</strong>
+            Entities: <strong className="text-[var(--text-primary)] font-mono">{entityCount}</strong>
           </span>
         </div>
       </div>

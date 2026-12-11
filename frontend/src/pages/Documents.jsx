@@ -6,7 +6,7 @@ import { DocumentCard } from '../components/DocumentCard/DocumentCard';
 import { EmptyState } from '../components/EmptyState/EmptyState';
 
 export const Documents = () => {
-  const { uploadedDocuments } = useApp();
+  const { uploadedDocuments, documentsLoading, documentsError, refreshDocuments } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
 
   const filteredDocs = uploadedDocuments.filter((doc) =>
@@ -57,13 +57,28 @@ export const Documents = () => {
           </div>
         </div>
 
-        {filteredDocs.length === 0 ? (
+        {documentsLoading && (
+          <p role="status" className="text-xs text-[var(--text-secondary)]">
+            Loading indexed documents...
+          </p>
+        )}
+
+        {documentsError && (
+          <div role="alert" className="flex items-center justify-between gap-3 text-xs text-[var(--text-secondary)]">
+            <span>{documentsError}</span>
+            <button type="button" className="btn-secondary px-3 py-1.5 rounded-lg" onClick={refreshDocuments}>
+              Retry
+            </button>
+          </div>
+        )}
+
+        {!documentsLoading && !documentsError && filteredDocs.length === 0 ? (
           <EmptyState
             title="No indexed documents found"
             message="Upload a PDF above to process its text, extract entities, and make it available for AI Chat."
             icon={FileText}
           />
-        ) : (
+        ) : filteredDocs.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredDocs.map((doc) => (
               <DocumentCard key={doc.id} doc={doc} />

@@ -31,16 +31,36 @@ def _unique_upload_path(pdf_dir: Path, filename: str) -> Path:
 
 @router.get("/documents")
 async def list_indexed_documents():
-    """Return list of indexed PDF documents currently stored in ChromaDB."""
+    """Return indexed PDFs with entity counts from their associated Neo4j chunks."""
     try:
         mod2 = importlib.import_module("Module-2_Knowledge_Representation.chroma_manager")
         ChromaManager = getattr(mod2, "ChromaManager")
         cm = ChromaManager()
         docs = cm.list_documents()
+
+        entity_counts = None
+        try:
+            graph_api = importlib.import_module("Module-5_Backend_API.graph_api")
+            neo4j_manager = graph_api._get_neo4j_manager()
+            entity_counts = neo4j_manager.get_document_entity_counts(docs)
+        except Exception as e:
+            logger.warning(
+                "Document entity counts are unavailable (error type: %s).",
+                type(e).__name__,
+            )
+
+        for doc in docs:
+            document_id = str(doc.get("document_id") or doc.get("filename") or "")
+            entity_count = entity_counts.get(document_id) if entity_counts is not None else None
+            doc["entities_extracted"] = entity_count
+            doc["entity_count_available"] = entity_count is not None
+
         return {
             "status": "success",
             "collection_name": cm.collection_name,
             "total_documents": len(docs),
+            "entity_counts_available": entity_counts is not None
+            and all(count is not None for count in entity_counts.values()),
             "documents": docs,
         }
     except Exception as e:

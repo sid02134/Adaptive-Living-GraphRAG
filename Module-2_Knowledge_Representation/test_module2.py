@@ -230,6 +230,145 @@ def test_neo4j_manager_distinguishes_fallback_from_persistence():
     print("[PASSED] Neo4jManager fallback vs persistence reporting test")
 
 
+def test_neo4j_manager_reconnects_after_offline_init(monkeypatch):
+    """Verify Neo4jManager recovers persistent storage via ensure_connected() after an initial offline state."""
+    nm = Neo4jManager(
+        uri="bolt://127.0.0.1:17999",
+        username="neo4j",
+        password="invalid",
+        max_retries=1,
+        retry_delay=0.0,
+        connection_timeout=0.5,
+    )
+    assert nm._fallback_mode is True
+
+    class DummySession:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def run(self, *_args, **_kwargs):
+            return []
+
+    class DummyDriver:
+        def verify_connectivity(self):
+            return None
+
+        def session(self, **_kwargs):
+            return DummySession()
+
+        def close(self):
+            return None
+
+    import neo4j
+    monkeypatch.setattr(neo4j.GraphDatabase, "driver", lambda *_args, **_kwargs: DummyDriver())
+    assert nm.ensure_connected(force=True) is True
+    assert nm._fallback_mode is False
+    print("[PASSED] Neo4jManager auto-reconnect recovery test")
+
+
+def test_document_entity_counts_are_distinct_and_batched():
+    """Count distinct entities per document with one Neo4j query; return None offline."""
+    manager = Neo4jManager.__new__(Neo4jManager)
+    manager._fallback_mode = False
+    manager.database = "neo4j"
+    manager.ensure_connected = lambda: True
+
+    class DummySession:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def run(self, query, **params):
+            assert "count(DISTINCT entity)" in query
+            assert len(params["documents"]) == 2
+            return [
+                {"document_id": "doc-a", "graph_chunk_count": 2, "entity_count": 2},
+                {"document_id": "doc-b", "graph_chunk_count": 2, "entity_count": 0},
+            ]
+
+    class DummyDriver:
+        def session(self, **_kwargs):
+            return DummySession()
+
+    manager.driver = DummyDriver()
+    documents = [
+        {"document_id": "doc-a", "filename": "a.pdf", "chunk_count": 2},
+        {"document_id": "doc-b", "filename": "b.pdf", "chunk_count": 2},
+    ]
+    assert manager.get_document_entity_counts(documents) == {"doc-a": 2, "doc-b": 0}
+
+    documents[1]["chunk_count"] = 3
+    assert manager.get_document_entity_counts(documents) == {"doc-a": 2, "doc-b": None}
+
+    manager._fallback_mode = True
+    assert manager.get_document_entity_counts(documents) is None
+
+
+def test_graph_builder_counts_unique_entities_per_document():
+    """Entity summary counts unique persisted graph nodes rather than chunk mentions."""
+    builder = GraphBuilder.__new__(GraphBuilder)
+    builder.embedding_generator = type(
+        "EmbeddingStub", (), {"generate_embeddings": lambda _, chunks: [[0.0] * 384 for _ in chunks]}
+    )()
+
+    class ChromaStub:
+        collection_name = "test"
+
+        def add_chunks(self, chunks, embeddings, metadatas, ids):
+            return ids
+
+    class EntityStub:
+        def extract_entities(self, _):
+            return [{"name": "Neo4j", "label": "DATABASE"}]
+
+        def extract_keywords(self, _):
+            return []
+
+        def extract_topics(self, _):
+            return []
+
+    class RelationshipStub:
+        def build_chunk_relationships(self, **kwargs):
+            assert kwargs["chunk_id"].startswith("doc-a_chunk_")
+            return {
+                "CONTAINS": [],
+                "MENTIONS": [{
+                    "source_id": kwargs["chunk_id"],
+                    "target_id": "Neo4j",
+                    "rel_type": "MENTIONS",
+                    "source_document": kwargs["doc_name"],
+                }],
+                "RELATED_TO": [],
+                "BELONGS_TO": [],
+                "HAS_KEYWORD": [],
+            }
+
+    class Neo4jStub:
+        def batch_insert_graph_data(self, relationships):
+            self.relationships = relationships
+            return {"persistent": True, "storage_mode": "neo4j"}
+
+    neo4j_stub = Neo4jStub()
+    builder.chroma_manager = ChromaStub()
+    builder.entity_extractor = EntityStub()
+    builder.relationship_builder = RelationshipStub()
+    builder.neo4j_manager = neo4j_stub
+
+    summary = builder.build_knowledge_graph([{
+        "filename": "a.pdf",
+        "document_id": "doc-a",
+        "chunks": ["Neo4j appears here.", "Neo4j appears again."],
+    }])
+
+    assert summary["total_entities_extracted"] == 1
+    assert len(neo4j_stub.relationships["MENTIONS"]) == 2
+
+
 if __name__ == "__main__":
     print("\nRunning Module 2 Unit & Integration Tests...\n" + "=" * 50)
     test_embedding_generator()

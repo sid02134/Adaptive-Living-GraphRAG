@@ -4,7 +4,7 @@ import { uploadDocument } from '../../services/documentService';
 import { useApp } from '../../context/AppContext';
 
 export const PDFUploader = ({ onUploadSuccess }) => {
-  const { addDocument } = useApp();
+  const { addDocument, refreshDocuments } = useApp();
   const [isDragging, setIsDragging] = useState(false);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -35,6 +35,7 @@ export const PDFUploader = ({ onUploadSuccess }) => {
       );
 
       addDocument(response);
+      await refreshDocuments();
 
       if (onUploadSuccess) {
         onUploadSuccess(response);
