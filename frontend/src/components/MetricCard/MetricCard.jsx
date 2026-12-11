@@ -1,54 +1,42 @@
 import React from 'react';
 
-export const MetricCard = ({ title, value, unit, subtitle, icon: Icon, trend, color = 'indigo' }) => {
+export const MetricCard = ({ title, value, unit, subtitle, icon: Icon, trend, color = 'blue' }) => {
   const colorMap = {
-    indigo: {
-      iconBg: 'bg-indigo-500/10 border-indigo-500/20 text-indigo-400',
-      glow: 'group-hover:border-indigo-500/30',
-    },
-    cyan: {
-      iconBg: 'bg-cyan-500/10 border-cyan-500/20 text-cyan-400',
-      glow: 'group-hover:border-cyan-500/30',
-    },
-    purple: {
-      iconBg: 'bg-purple-500/10 border-purple-500/20 text-purple-400',
-      glow: 'group-hover:border-purple-500/30',
-    },
-    emerald: {
-      iconBg: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400',
-      glow: 'group-hover:border-emerald-500/30',
-    },
-    amber: {
-      iconBg: 'bg-amber-500/10 border-amber-500/20 text-amber-400',
-      glow: 'group-hover:border-amber-500/30',
-    },
+    blue: 'bg-blue-50 text-blue-600 border-blue-200',
+    indigo: 'bg-indigo-50 text-indigo-600 border-indigo-200',
+    cyan: 'bg-sky-50 text-sky-600 border-sky-200',
+    purple: 'bg-purple-50 text-purple-600 border-purple-200',
+    emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    amber: 'bg-amber-50 text-amber-700 border-amber-200',
   };
 
-  const scheme = colorMap[color] || colorMap.indigo;
+  const iconClass = colorMap[color] || colorMap.blue;
 
   return (
-    <div className={`group relative glass-panel rounded-2xl p-5 transition-all duration-300 ${scheme.glow}`}>
+    <div className="glass-panel-interactive rounded-2xl p-5">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">{title}</span>
+        <span className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
+          {title}
+        </span>
         {Icon && (
-          <div className={`p-2.5 rounded-xl border ${scheme.iconBg}`}>
+          <div className={`p-2.5 rounded-xl border ${iconClass}`}>
             <Icon className="w-5 h-5" />
           </div>
         )}
       </div>
 
       <div className="mt-3 flex items-baseline gap-1.5">
-        <span className="text-2xl sm:text-3xl font-extrabold text-slate-100 font-mono tracking-tight">
+        <span className="text-2xl sm:text-3xl font-extrabold text-[var(--text-primary)] font-mono tracking-tight">
           {value !== undefined && value !== null ? value : '—'}
         </span>
-        {unit && <span className="text-xs text-slate-400 font-medium">{unit}</span>}
+        {unit && <span className="text-xs text-[var(--text-secondary)] font-medium">{unit}</span>}
       </div>
 
       {subtitle && (
-        <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
+        <div className="mt-2 flex items-center justify-between text-xs text-[var(--text-secondary)]">
           <span>{subtitle}</span>
           {trend && (
-            <span className="text-emerald-400 font-semibold flex items-center gap-0.5">
+            <span className="text-emerald-600 font-semibold flex items-center gap-0.5">
               ↑ {trend}
             </span>
           )}

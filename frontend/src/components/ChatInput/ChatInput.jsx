@@ -22,21 +22,22 @@ export const ChatInput = ({ onSendMessage, loading }) => {
   };
 
   const samplePrompts = [
-    'Give me a summary of this PDF in 5 points.',
-    'What is the main objective and methodology?',
-    'Explain this topic in simple language.',
+    'Give me a summary of the selected document.',
+    'Compare the main approaches across my documents.',
+    'Explain this concept step by step in simple words.',
   ];
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {/* Sample Prompts Pills */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs no-scrollbar">
-        <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+        <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
         {samplePrompts.map((prompt, i) => (
           <button
             key={i}
+            type="button"
             onClick={() => setQuery(prompt)}
-            className="px-3 py-1.5 rounded-full bg-slate-900/80 hover:bg-slate-800 border border-slate-800/80 text-slate-300 text-[11px] whitespace-nowrap transition-colors shrink-0"
+            className="px-3 py-1.5 rounded-full bg-[var(--bg-secondary)] hover:bg-[var(--bg-hover)] border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-[11px] whitespace-nowrap transition-colors shrink-0"
           >
             {prompt}
           </button>
@@ -45,26 +46,26 @@ export const ChatInput = ({ onSendMessage, loading }) => {
 
       {/* Parameter Controls Panel (Top-K & Alpha) */}
       {showParams && (
-        <div className="glass-panel p-4 rounded-xl border border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+        <div className="glass-panel p-4 rounded-xl grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
           <div>
-            <div className="flex justify-between text-slate-300 mb-1">
+            <div className="flex justify-between text-[var(--text-primary)] font-medium mb-1">
               <span>Top-K Chunks ({settings.topK})</span>
-              <span className="text-slate-500">Vector Retrieval Limit</span>
+              <span className="text-[var(--text-secondary)]">Retrieval Limit</span>
             </div>
             <input
               type="range"
               min="1"
               max="20"
               value={settings.topK}
-              onChange={(e) => setSettings({ ...settings, topK: parseInt(e.target.value) })}
-              className="w-full accent-cyan-400 bg-slate-800 rounded-lg cursor-pointer"
+              onChange={(e) => setSettings({ ...settings, topK: parseInt(e.target.value, 10) })}
+              className="w-full accent-[var(--accent-primary)] cursor-pointer"
             />
           </div>
 
           <div>
-            <div className="flex justify-between text-slate-300 mb-1">
+            <div className="flex justify-between text-[var(--text-primary)] font-medium mb-1">
               <span>Hybrid Alpha ({settings.alpha})</span>
-              <span className="text-slate-500">Vector vs. Graph Balance</span>
+              <span className="text-[var(--text-secondary)]">Vector vs. Graph Balance</span>
             </div>
             <input
               type="range"
@@ -73,7 +74,7 @@ export const ChatInput = ({ onSendMessage, loading }) => {
               step="0.05"
               value={settings.alpha}
               onChange={(e) => setSettings({ ...settings, alpha: parseFloat(e.target.value) })}
-              className="w-full accent-indigo-400 bg-slate-800 rounded-lg cursor-pointer"
+              className="w-full accent-[var(--accent-primary)] cursor-pointer"
             />
           </div>
         </div>
@@ -85,20 +86,20 @@ export const ChatInput = ({ onSendMessage, loading }) => {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Ask a question about ingested PDF documents & graph entities..."
+          placeholder="Message Adaptive Living GraphRAG..."
           rows={2}
           disabled={loading}
-          className="w-full bg-slate-900/90 border border-slate-800 focus:border-cyan-500/50 rounded-2xl py-3 pl-4 pr-24 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-cyan-500/50 resize-none transition-all"
+          className="w-full app-input rounded-2xl py-3 pl-4 pr-24 text-sm resize-none shadow-xs"
         />
 
-        <div className="absolute right-3 flex items-center gap-2">
+        <div className="absolute right-3 flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => setShowParams(!showParams)}
             className={`p-2 rounded-xl border transition-colors ${
               showParams
-                ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300'
-                : 'bg-slate-800/80 border-slate-700/80 text-slate-400 hover:text-slate-200'
+                ? 'bg-[var(--accent-soft)] border-[var(--accent-border)] text-[var(--accent-primary)]'
+                : 'btn-secondary text-[var(--text-secondary)]'
             }`}
             title="Adjust Retrieval Parameters (Top-K / Alpha)"
           >
@@ -108,7 +109,8 @@ export const ChatInput = ({ onSendMessage, loading }) => {
           <button
             type="submit"
             disabled={!query.trim() || loading}
-            className="p-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold shadow-md shadow-indigo-500/20 transition-all"
+            className="p-2.5 rounded-xl btn-primary disabled:opacity-40 disabled:cursor-not-allowed shadow-xs"
+            aria-label="Send message"
           >
             {loading ? (
               <Loader2 className="w-4 h-4 animate-spin text-white" />

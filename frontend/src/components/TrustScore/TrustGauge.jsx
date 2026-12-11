@@ -9,10 +9,10 @@ export const TrustGauge = ({ score = 0, confidenceLevel = '', size = 'md' }) => 
   const strokeDashoffset = circumference - (percentage / 100) * circumference;
 
   const getColor = (val) => {
-    if (val >= 85) return { stroke: '#34D399', text: 'text-emerald-400', glow: 'drop-shadow-[0_0_12px_rgba(52,211,153,0.4)]' };
-    if (val >= 70) return { stroke: '#38BDF8', text: 'text-cyan-400', glow: 'drop-shadow-[0_0_12px_rgba(56,189,248,0.4)]' };
-    if (val >= 50) return { stroke: '#FBBF24', text: 'text-amber-400', glow: 'drop-shadow-[0_0_12px_rgba(251,191,36,0.4)]' };
-    return { stroke: '#F43F5E', text: 'text-rose-400', glow: 'drop-shadow-[0_0_12px_rgba(244,63,94,0.4)]' };
+    if (val >= 85) return { stroke: '#059669', text: 'text-emerald-600' };
+    if (val >= 70) return { stroke: '#2563EB', text: 'text-blue-600' };
+    if (val >= 50) return { stroke: '#D97706', text: 'text-amber-600' };
+    return { stroke: '#DC2626', text: 'text-red-600' };
   };
 
   const theme = getColor(percentage);
@@ -21,10 +21,10 @@ export const TrustGauge = ({ score = 0, confidenceLevel = '', size = 'md' }) => 
   return (
     <div className="flex flex-col items-center justify-center p-2">
       <div className="relative flex items-center justify-center">
-        <svg height={svgSize} width={svgSize} className={`transform -rotate-90 ${theme.glow}`}>
+        <svg height={svgSize} width={svgSize} className="transform -rotate-90">
           {/* Background circle */}
           <circle
-            stroke="rgba(255, 255, 255, 0.08)"
+            stroke="var(--border-color)"
             fill="transparent"
             strokeWidth={strokeWidth}
             r={normalizedRadius}
@@ -50,14 +50,14 @@ export const TrustGauge = ({ score = 0, confidenceLevel = '', size = 'md' }) => 
           <span className={`font-mono font-extrabold ${size === 'lg' ? 'text-4xl' : 'text-2xl'} ${theme.text}`}>
             {percentage.toFixed(1)}%
           </span>
-          <span className="text-[10px] uppercase font-semibold tracking-wider text-slate-400 mt-0.5">
+          <span className="text-[10px] uppercase font-semibold tracking-wider text-[var(--text-secondary)] mt-0.5">
             Trust Score
           </span>
         </div>
       </div>
 
       {confidenceLevel && (
-        <span className="mt-3 px-3 py-1 rounded-full text-xs font-semibold bg-slate-900 border border-slate-800 text-cyan-300">
+        <span className="mt-3 px-3 py-1 rounded-full text-xs font-semibold bg-[var(--accent-soft)] border border-[var(--accent-border)] text-[var(--accent-primary)]">
           {confidenceLevel}
         </span>
       )}

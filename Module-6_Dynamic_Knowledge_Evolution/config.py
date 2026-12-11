@@ -8,13 +8,17 @@ Purpose: Central configuration for Module 6 dynamic knowledge evolution, conflic
 import os
 from pathlib import Path
 from typing import Dict, Any
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
 
 
 class Module6Config:
     """Configuration settings for Module 6 Dynamic Knowledge Evolution Engine."""
 
     # Project Root Directory
-    BASE_DIR = Path(__file__).resolve().parent.parent
+    BASE_DIR = BASE_DIR
 
     # Log Directory
     LOG_DIR = str(BASE_DIR / "logs")

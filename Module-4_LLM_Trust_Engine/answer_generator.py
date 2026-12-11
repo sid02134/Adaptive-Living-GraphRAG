@@ -91,6 +91,112 @@ class AnswerGenerator:
             self.retriever_pipeline = retriever_pipeline
 
 
+    def _strip_contradictory_fallback(self, answer: str) -> str:
+        """Remove contradictory trailing 'not found' disclaimers when substantive content was generated."""
+        if not answer or not answer.strip():
+            return answer
+        lines = [line.rstrip() for line in answer.strip().splitlines()]
+        fallback_prefixes = (
+            "couldn't find this information in the uploaded document",
+            "i couldn't find this information in the uploaded document",
+            "could not find this information in the uploaded document",
+            "i could not find this information in the uploaded document",
+            "the uploaded documents do not contain sufficient information to answer this question",
+        )
+        # Drop trailing lines only when they are generic boilerplate refusals (never partial-gap explanations)
+        partial_gap_cues = ("however", "regarding", "as for", "except for", "on the other hand", "missing", "while the")
+        while len(lines) > 1:
+            last_clean = re.sub(r"^(?:note|disclaimer)\s*:\s*", "", lines[-1].strip(), flags=re.IGNORECASE).lower()
+            if not last_clean:
+                lines.pop()
+                continue
+            has_partial_cue = any(cue in last_clean for cue in partial_gap_cues)
+            is_generic_refusal = any(prefix in last_clean for prefix in fallback_prefixes) and not has_partial_cue
+            if is_generic_refusal and len("\n".join(lines[:-1]).strip()) > 60:
+                lines.pop()
+                continue
+            break
+        cleaned = "\n".join(lines).strip()
+        # Also remove inline trailing full-question refusal appended cleanly at sentence boundary
+        pattern = re.compile(
+            r"(?<=[.!?])\s+(?:Note:\s*)?(?:I couldn't find this information in the uploaded document\.|The uploaded documents do not contain sufficient information to answer this question\.)\s*$",
+            re.IGNORECASE,
+        )
+        if len(cleaned) > 140:
+            candidate = pattern.sub("", cleaned).strip()
+            if len(candidate) > 60:
+                cleaned = candidate
+        return cleaned
+
+    def _verify_answer_grounding(
+        self,
+        answer: str,
+        ranked_sources: List[Dict[str, Any]],
+        citations: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Verify substantive sentences have supporting token overlap and valid citations."""
+        cleaned_answer = (answer or "").strip()
+        not_found_msg = "the uploaded documents do not contain sufficient information"
+        is_pure_abstention = (
+            not cleaned_answer
+            or (not_found_msg in cleaned_answer.lower() and len(cleaned_answer) <= 130)
+        )
+        if is_pure_abstention:
+            return {"status": "abstained", "supported_ratio": 0.0, "total_claims": 0, "supported_claims": 0}
+
+        stop_words = {
+            "the", "and", "for", "are", "was", "were", "has", "have", "had", "with",
+            "from", "this", "that", "into", "can", "will", "its", "their", "they",
+            "not", "yes", "also", "such", "more", "than", "based", "source", "page",
+            "according", "document", "documents", "uploaded", "missing"
+        }
+        evidence_text = " ".join(str(s.get("document", "")).lower() for s in ranked_sources)
+        evidence_terms = {t for t in re.findall(r"[a-z0-9]+", evidence_text) if len(t) > 2}
+
+        sentences = [
+            s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", answer)
+            if s.strip() and not s.strip().startswith("#") and not s.strip().startswith("```")
+        ]
+        if not sentences:
+            return {"status": "supported", "supported_ratio": 1.0, "total_claims": 0, "supported_claims": 0}
+
+        gap_markers = (
+            "not mention", "not provide", "not specified", "not specify",
+            "not state", "not discuss", "not include", "no information",
+            "do not contain", "does not contain", "missing from", "unavailable",
+        )
+        supported = 0
+        evaluated = 0
+        gap_sentences = 0
+        for sent in sentences:
+            cleaned_sent = re.sub(r"\[[^\]]+\]", "", sent).strip()
+            sent_low = cleaned_sent.lower()
+            terms = {t for t in re.findall(r"[a-z0-9]+", sent_low) if len(t) > 2 and t not in stop_words}
+            if not terms:
+                continue
+            overlap = len(terms & evidence_terms) / len(terms)
+            if overlap < 0.25 and any(m in sent_low for m in gap_markers):
+                gap_sentences += 1
+                continue
+            evaluated += 1
+            if overlap >= 0.25:
+                supported += 1
+
+        if evaluated == 0 and gap_sentences > 0:
+            ratio = 0.0
+            evaluated = gap_sentences
+        else:
+            ratio = round(supported / evaluated, 4) if evaluated else 1.0
+        has_citations = self.citation_generator.has_valid_inline_citations(answer) if citations else True
+        status = "supported" if (ratio >= 0.5 and has_citations) else ("partial" if ratio > 0.2 else "unsupported")
+        return {
+            "status": status,
+            "supported_ratio": ratio,
+            "total_claims": evaluated,
+            "supported_claims": supported,
+            "has_valid_citations": has_citations,
+        }
+
     def generate_answer(
         self,
         query: str,
@@ -99,40 +205,42 @@ class AnswerGenerator:
         alpha: float = 0.6,
         document_id: Optional[str] = None,
         filename: Optional[str] = None,
-        chat_history: Optional[List[Dict[str, str]]] = None
+        chat_history: Optional[List[Dict[str, str]]] = None,
+        document_ids: Optional[List[str]] = None,
+        filenames: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
-        """Execute end-to-end question answering pipeline with trust evaluation.
-
-        Args:
-            query (str): User question text.
-            retrieval_result (Optional[Dict[str, Any]]): Optional pre-computed retrieval dict from Module 3.
-            top_k (int): Top-k retrieval cutoff.
-            alpha (float): Hybrid vector/graph weight.
-            document_id (Optional[str]): Optional document ID filter.
-            filename (Optional[str]): Optional source filename filter.
-            chat_history (Optional[List[Dict[str, str]]]): Recent conversation turns.
-
-        Returns:
-            Dict[str, Any]: Complete formatted answer dictionary.
-        """
+        """Execute end-to-end question answering pipeline with trust evaluation."""
         start_time = time.time()
+        has_filter = bool(document_id or filename or document_ids or filenames)
         llm_logger.info(
             "Generating answer (query_length=%s, document_filter=%s).",
             len(query),
-            bool(document_id or filename)
+            has_filter
         )
 
         # 1. Obtain Retrieval Results (Run Module 3 if not provided)
         if retrieval_result is None:
             if self.retriever_pipeline is not None:
-                retrieval_result = self.retriever_pipeline.run_retrieval_pipeline(
-                    query,
-                    top_k=top_k,
-                    alpha=alpha,
-                    document_id=document_id,
-                    filename=filename,
-                    chat_history=chat_history
-                )
+                try:
+                    retrieval_result = self.retriever_pipeline.run_retrieval_pipeline(
+                        query,
+                        top_k=top_k,
+                        alpha=alpha,
+                        document_id=document_id,
+                        filename=filename,
+                        chat_history=chat_history,
+                        document_ids=document_ids,
+                        filenames=filenames,
+                    )
+                except TypeError:
+                    retrieval_result = self.retriever_pipeline.run_retrieval_pipeline(
+                        query,
+                        top_k=top_k,
+                        alpha=alpha,
+                        document_id=document_id,
+                        filename=filename,
+                        chat_history=chat_history,
+                    )
             else:
                 retrieval_result = {
                     "query": query,
@@ -193,8 +301,10 @@ class AnswerGenerator:
             )
         else:
             raw_answer = self.ollama_client.generate(full_prompt, system_prompt=system_prompt)
+            raw_answer = self._strip_contradictory_fallback(raw_answer)
             raw_answer = self.citation_generator.validate_inline_citations(raw_answer, ranked_sources)
             if citations and not self.citation_generator.has_valid_inline_citations(raw_answer):
+                first_draft = raw_answer
                 llm_logger.warning("Generated answer had no verified inline citations; requesting one grounded revision.")
                 allowed_citations = ", ".join(
                     citation["formatted_citation"] for citation in citations
@@ -202,16 +312,40 @@ class AnswerGenerator:
                 citation_prompt = (
                     f"{full_prompt}\n\n"
                     "CITATION REPAIR: Revise the draft below using only the retrieved document excerpts. "
+                    "Preserve every supported answer detail and explicitly mention any requested information that is missing from the excerpts. "
                     "Every factual sentence must include an exact source label from this allowed list: "
-                    f"{allowed_citations}. Do not invent labels or facts. If the excerpts do not support the answer, "
-                    "return only: 'The uploaded documents do not contain sufficient information to answer this question.'"
-                    f"\n\nDRAFT TO REVISE:\n{raw_answer}"
+                    f"{allowed_citations}. Do not invent labels or facts. ONLY if none of the question can be answered from the excerpts, "
+                    "return: 'The uploaded documents do not contain sufficient information to answer this question.'"
+                    f"\n\nDRAFT TO REVISE:\n{first_draft}"
                 )
                 raw_answer = self.ollama_client.generate(citation_prompt, system_prompt=system_prompt)
+                raw_answer = self._strip_contradictory_fallback(raw_answer)
                 raw_answer = self.citation_generator.validate_inline_citations(raw_answer, ranked_sources)
                 if not self.citation_generator.has_valid_inline_citations(raw_answer):
-                    raw_answer = "The uploaded documents do not contain sufficient information to answer this question."
+                    grounding_check = self._verify_answer_grounding(raw_answer, ranked_sources, [])
+                    if grounding_check["supported_claims"] >= 1 and grounding_check["supported_ratio"] >= 0.40 and len(raw_answer) >= 120:
+                        top_label = citations[0]["formatted_citation"] if citations else ""
+                        if top_label:
+                            raw_answer = f"{raw_answer.rstrip()} {top_label}".strip()
+                        llm_logger.info("Retained verified grounded answer and attached primary retrieved citation.")
+                    else:
+                        first_grounding = self._verify_answer_grounding(first_draft, ranked_sources, [])
+                        if (
+                            first_grounding.get("status") != "abstained"
+                            and first_grounding["supported_claims"] >= 1
+                            and first_grounding["supported_ratio"] >= 0.40
+                            and len(first_draft) >= 120
+                        ):
+                            top_label = citations[0]["formatted_citation"] if citations else ""
+                            raw_answer = f"{first_draft.rstrip()} {top_label}".strip() if top_label else first_draft
+                            llm_logger.info("Restored verified partial/grounded first draft after over-aggressive citation abstention.")
+                        else:
+                            raw_answer = "The uploaded documents do not contain sufficient information to answer this question."
             llm_logger.info(f"LLM final answer length: {len(raw_answer)} chars.")
+
+        verification_info = self._verify_answer_grounding(raw_answer, ranked_sources, citations)
+        if isinstance(conflict_info, dict):
+            conflict_info = {**conflict_info, "verification": verification_info}
 
         # 4. Evaluate Trust Score (40% SemSim, 30% SourceRel, 20% GraphCons, 10% CitCov)
         trust_evaluation = self.trust_evaluator.evaluate_trust(

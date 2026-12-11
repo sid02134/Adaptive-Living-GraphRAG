@@ -7,6 +7,10 @@ Purpose: Configuration parameters for FastAPI backend server.
 import os
 from pathlib import Path
 from typing import Dict, Any
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
 
 
 class Module5Config:
@@ -23,7 +27,7 @@ class Module5Config:
         CORS_ORIGINS (list): Allowed CORS origins list.
     """
 
-    BASE_DIR: Path = Path(__file__).resolve().parent.parent
+    BASE_DIR: Path = BASE_DIR
     LOG_DIR: Path = BASE_DIR / "logs"
     BACKEND_LOG_FILE: Path = LOG_DIR / "backend.log"
 

@@ -136,6 +136,9 @@ async def upload_pdf_document(file: UploadFile = File(...)) -> UploadResponse:
             extracted_characters=extracted_chars,
             chunks_processed=chunks_stored,
             entities_extracted=graph_summary.get("total_entities_extracted", 0),
+            neo4j_persisted=bool(graph_summary.get("neo4j_persisted", False)),
+            graph_storage_mode=graph_summary.get("graph_storage_mode", "memory_fallback"),
+            warning=graph_summary.get("warning"),
             graph_building_summary=graph_summary.get("relationships_created", {}),
         )
     except HTTPException:

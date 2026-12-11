@@ -39,7 +39,9 @@ class PromptBuilder:
             "Never mention internal chunk IDs, database names, or retrieval scores, and never output generic GraphRAG "
             "descriptions unless the document itself is about GraphRAG. Cite factual claims using only source labels "
             "provided in the retrieved context, including page numbers when provided. "
-            "If the document excerpts do not contain the answer to the user's question, respond naturally: "
+            "If the excerpts answer only part of a question, answer every supported part thoroughly and explicitly state "
+            "which specific requested detail is not mentioned in the documents. "
+            "If the document excerpts contain NO relevant facts for any part of the user's question, respond naturally: "
             "\"The uploaded documents do not contain sufficient information to answer this question.\""
         )
 
@@ -86,16 +88,14 @@ class PromptBuilder:
 {query}
 
 RESPONSE GUIDELINES:
-1. Answer ONLY the current USER QUESTION directly, naturally, and completely using the RETRIEVED DOCUMENT EXCERPTS above. Ignore earlier conversation topics unless the USER QUESTION explicitly refers back to them.
+1. Answer ONLY the current USER QUESTION directly, naturally, and completely using the RETRIEVED DOCUMENT EXCERPTS above. Ignore earlier conversation topics unless the USER QUESTION explicitly refers back to them (e.g., 'it', 'its', 'that', 'second one', 'explain more').
 2. Match the requested style and format:
+   - Combine related facts across retrieved passages and multiple documents naturally; use Markdown headings, bullet points, numbered steps, **Markdown tables** for comparisons, or fenced **code blocks** (` ```python ` etc.) when useful.
    - If asked for N points or a summary, provide well-structured, meaningful points covering the key ideas.
-   - If asked to explain in simple language, use clear, everyday wording and examples grounded in the document.
-   - If asked for methodology, objectives, findings, limitations, or conclusions, provide a thorough explanation based on the document.
-3. Cite important document-supported claims inline using the exact source labels shown in the context. Include the page number when one is provided. Never invent a source or page number, and never include chunk IDs or scores.
-4. Do NOT add a disclaimer saying information is missing if you already answered the question from the context.
-5. CRITICAL: If the RETRIEVED DOCUMENT EXCERPTS do not contain facts answering the current USER QUESTION (for example, unrelated numbers, prices, people, or topics absent from the document), reply ONLY with:
-"The uploaded documents do not contain sufficient information to answer this question."
-Do NOT invent facts and do NOT answer an earlier question instead.
+   - If asked to explain in simple language, use clear, everyday wording and concrete examples supported by the excerpts.
+3. Cite important document-supported claims inline using the exact source labels shown in the context (for example, `[Source: filename.pdf, Page: 4]` or `[Source: filename.pdf]`). Include the page number when one is provided. Never invent a source or page number, and never include chunk IDs or scores.
+4. PARTIAL EVIDENCE: When a question has multiple parts and the excerpts cover some parts but omit others, ALWAYS cover both in your response: (a) state what the documents establish with inline citations, AND (b) explicitly state what is not mentioned or not provided in the uploaded documents (do not omit the missing part or invent values).
+5. MISSING EVIDENCE: Reply ONLY with "The uploaded documents do not contain sufficient information to answer this question." ONLY when the RETRIEVED DOCUMENT EXCERPTS contain NO facts supporting any part of the current USER QUESTION.
 """
         full_prompt = user_prompt
 

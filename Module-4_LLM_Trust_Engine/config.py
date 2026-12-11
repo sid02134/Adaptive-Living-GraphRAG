@@ -7,6 +7,10 @@ Purpose: Configuration parameters for LLM client and Trust Engine calculation.
 import os
 from pathlib import Path
 from typing import Dict, Any
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
 
 
 class Module4Config:
@@ -26,7 +30,7 @@ class Module4Config:
         WEIGHT_CITATION_COVERAGE (float): Trust formula weight for citation coverage (10%).
     """
 
-    BASE_DIR: Path = Path(__file__).resolve().parent.parent
+    BASE_DIR: Path = BASE_DIR
     LOG_DIR: Path = BASE_DIR / "logs"
     LLM_LOG_FILE: Path = LOG_DIR / "llm.log"
     TRUST_LOG_FILE: Path = LOG_DIR / "trust.log"

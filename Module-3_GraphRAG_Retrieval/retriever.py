@@ -72,36 +72,39 @@ class GraphRAGRetriever:
         alpha: float = Module3Config.HYBRID_ALPHA,
         document_id: Optional[str] = None,
         filename: Optional[str] = None,
-        chat_history: Optional[List[Dict[str, str]]] = None
+        chat_history: Optional[List[Dict[str, str]]] = None,
+        document_ids: Optional[List[str]] = None,
+        filenames: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
-        """Run complete retrieval pipeline for input query.
-
-        Args:
-            query (str): User query text.
-            top_k (int): Number of top chunks to retrieve.
-            alpha (float): Hybrid weighting coefficient (vector score weight).
-            document_id (Optional[str]): Optional document_id filter.
-            filename (Optional[str]): Optional source filename filter.
-            chat_history (Optional[List[Dict[str, str]]]): Recent conversation turns.
-
-        Returns:
-            Dict[str, Any]: Complete retrieval result containing query, chunks, graph_context, context, prompt.
-        """
+        """Run complete retrieval pipeline for input query."""
+        has_filter = bool(document_id or filename or document_ids or filenames)
         logger.info(
             "Running GraphRAG retrieval pipeline (query_length=%s, document_filter=%s).",
             len(query),
-            bool(document_id or filename)
+            has_filter
         )
 
         # 1. Execute Hybrid Search
-        hybrid_output = self.hybrid_retriever.retrieve(
-            query,
-            top_k=top_k,
-            alpha=alpha,
-            document_id=document_id,
-            filename=filename,
-            chat_history=chat_history
-        )
+        try:
+            hybrid_output = self.hybrid_retriever.retrieve(
+                query,
+                top_k=top_k,
+                alpha=alpha,
+                document_id=document_id,
+                filename=filename,
+                chat_history=chat_history,
+                document_ids=document_ids,
+                filenames=filenames,
+            )
+        except TypeError:
+            hybrid_output = self.hybrid_retriever.retrieve(
+                query,
+                top_k=top_k,
+                alpha=alpha,
+                document_id=document_id,
+                filename=filename,
+                chat_history=chat_history,
+            )
 
         # 2. Build Context String
         context_string = self.context_builder.build_context(hybrid_output)

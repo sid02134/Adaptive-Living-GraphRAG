@@ -226,6 +226,70 @@ def test_answer_generator_repairs_or_abstains_without_verified_citations():
     print("[PASSED] Citation repair and abstention test")
 
 
+def test_supported_partial_unsupported_and_contradiction_cleanup():
+    """Regression test for supported, partial, unsupported, invalid-citation, and trailing-fallback cleanup."""
+    class OllamaStub:
+        def __init__(self, outputs):
+            self.outputs = outputs
+            self.calls = 0
+
+        def generate(self, *_args, **_kwargs):
+            out = self.outputs[self.calls]
+            self.calls += 1
+            return out
+
+    retrieval = {
+        "retrieved_chunks": [{
+            "id": "chunk-1",
+            "document": "GraphRAG uses Neo4j for entity relationships and ChromaDB for dense vectors.",
+            "metadata": {"source_file": "arch.pdf", "page_number": 5},
+            "vector_score": 0.85,
+            "hybrid_score": 0.85,
+        }],
+        "graph_context": {"nodes": [], "edges": []},
+        "context_string": "[Source: arch.pdf, Page: 5]\nGraphRAG uses Neo4j...",
+        "prompt": {"full_prompt": "How does GraphRAG store data?", "system_prompt": ""},
+    }
+
+    # 1. Supported answer with contradictory trailing refusal stripped cleanly
+    ollama = OllamaStub([
+        "GraphRAG stores entities in Neo4j and embeddings in ChromaDB [arch.pdf, Page 5].\n"
+        "I couldn't find this information in the uploaded document."
+    ])
+    generator = AnswerGenerator(ollama_client=ollama, retriever_pipeline=object())
+    supported = generator.generate_answer("How does GraphRAG store data?", retrieval_result=retrieval)
+    assert "[Source: arch.pdf, Page: 5]" in supported["answer"]
+    assert "couldn't find this information" not in supported["answer"].lower()
+    assert supported["conflict_resolution"]["verification"]["status"] == "supported"
+
+    # 2. Partially supported answer keeps established facts and gap statement
+    ollama = OllamaStub([
+        "GraphRAG uses Neo4j for entity storage [Source: arch.pdf, Page: 5]. "
+        "The exact benchmark latency numbers are not specified in this excerpt."
+    ])
+    generator = AnswerGenerator(ollama_client=ollama, retriever_pipeline=object())
+    partial = generator.generate_answer("How does GraphRAG store data and what is the latency?", retrieval_result=retrieval)
+    assert "Neo4j" in partial["answer"]
+    assert "not specified" in partial["answer"]
+
+    # 3. Unsupported query with low vector similarity returns abstention directly
+    low_retrieval = {
+        "retrieved_chunks": [{
+            "id": "chunk-1",
+            "document": "GraphRAG uses Neo4j.",
+            "metadata": {"source_file": "arch.pdf", "page_number": 5},
+            "vector_score": 0.08,
+            "hybrid_score": 0.08,
+        }],
+        "graph_context": {"nodes": [], "edges": []},
+        "context_string": "",
+        "prompt": {"full_prompt": "", "system_prompt": ""},
+    }
+    unsupported = generator.generate_answer("What was the 2024 stock price?", retrieval_result=low_retrieval)
+    assert "do not contain sufficient information" in unsupported["answer"].lower()
+    print("[PASSED] Supported, partial, unsupported, and contradiction cleanup test")
+
+
 if __name__ == "__main__":
     print("\nRunning Module 4 Unit & Integration Tests...\n" + "=" * 50)
     test_ollama_client()

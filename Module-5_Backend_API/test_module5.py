@@ -94,6 +94,25 @@ def test_ask_response_preserves_conflict_warning():
     print("[PASSED] Ask response conflict warning test")
 
 
+def test_session_memory_isolation(tmp_path):
+    """Ensure SessionMemoryManager keeps conversations isolated per session_id."""
+    sm_mod = importlib.import_module("Module-5_Backend_API.session_memory")
+    manager = sm_mod.SessionMemoryManager(storage_path=tmp_path / "sessions.json")
+
+    sid_a = manager.append_exchange(None, "What is cloud computing?", "Cloud computing delivers services over the internet.")
+    sid_b = manager.append_exchange(None, "What is GraphRAG?", "GraphRAG combines knowledge graphs with retrieval.")
+
+    assert sid_a != sid_b
+    hist_a = manager.get_history(sid_a)
+    hist_b = manager.get_history(sid_b)
+    assert len(hist_a) == 2 and "cloud computing" in hist_a[0]["content"].lower()
+    assert len(hist_b) == 2 and "graphrag" in hist_b[0]["content"].lower()
+    assert all("graphrag" not in m["content"].lower() for m in hist_a)
+    assert manager.delete_session(sid_a) is True
+    assert manager.get_session(sid_a) is None
+    print("[PASSED] Isolated session conversational memory test")
+
+
 def test_health_endpoint():
     """Test GET /api/v1/health endpoint handler."""
     loop = asyncio.new_event_loop()
@@ -118,14 +137,18 @@ def test_ask_endpoint():
 
 
 def test_graph_endpoint():
-    """Test GET /api/v1/graph endpoint handler."""
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-    res = loop.run_until_complete(get_knowledge_graph(query_entity="GraphRAG"))
+    """Test GET /api/v1/graph returns dynamic schema without hardcoded demo injection."""
+    res = asyncio.run(get_knowledge_graph(query_entity=""))
     assert hasattr(res, "nodes")
     assert hasattr(res, "edges")
-    assert len(res.nodes) >= 1
-    print("[PASSED] GET /api/v1/graph test")
+    assert hasattr(res, "source_documents")
+    assert hasattr(res, "entity_types")
+
+    # Ensure unqueried absent entity returns real empty set instead of hardcoded demo graph
+    empty_res = asyncio.run(get_knowledge_graph(query_entity="__nonexistent_entity_xyz__"))
+    assert empty_res.total_nodes == 0
+    assert empty_res.total_edges == 0
+    print("[PASSED] GET /api/v1/graph dynamic non-hardcoded test")
 
 
 def test_dashboard_endpoint():
@@ -204,6 +227,35 @@ def test_document_filtered_ask_endpoint():
     assert len(data["citations"]) > 0
     assert all(c["source_file"] == target_file for c in data["citations"])
     print("[PASSED] Document-filtered POST /api/v1/ask test")
+
+
+def test_graph_sync_distinguishes_fallback_mode(monkeypatch):
+    """Ensure /graph/sync-documents never reports persisted=True when Neo4j fallback is active."""
+    graph_api_mod = importlib.import_module("Module-5_Backend_API.graph_api")
+    cm_mod = importlib.import_module("Module-2_Knowledge_Representation.chroma_manager")
+
+    class FakeNeo4jFallback:
+        _fallback_mode = True
+        database = "neo4j"
+
+        def batch_insert_graph_data(self, _rels):
+            return {"persistent": False, "storage_mode": "memory_fallback"}
+
+    class FakeChroma:
+        def list_documents(self):
+            return [{"filename": "sample.pdf"}]
+
+        def get_document_chunks(self, **_kwargs):
+            return [{"id": "c1", "document": "GraphRAG uses Neo4j.", "metadata": {"page_number": 1}}]
+
+    monkeypatch.setattr(graph_api_mod, "_get_neo4j_manager", lambda: FakeNeo4jFallback())
+    monkeypatch.setattr(cm_mod, "ChromaManager", FakeChroma)
+
+    res = asyncio.run(graph_api_mod.sync_graph_from_indexed_documents(filename="sample.pdf"))
+    assert res["status"] == "fallback_only"
+    assert res["persisted"] is False
+    assert res["storage_mode"] == "memory_fallback"
+    print("[PASSED] Graph sync fallback-reporting test")
 
 
 if __name__ == "__main__":

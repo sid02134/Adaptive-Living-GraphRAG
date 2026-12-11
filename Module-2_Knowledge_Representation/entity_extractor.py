@@ -79,40 +79,109 @@ class EntityExtractor:
             self.nlp = None
 
     def extract_entities(self, text: str) -> List[Dict[str, Any]]:
-        """Extract named entities from input text chunk.
-
-        Args:
-            text (str): Input text string.
-
-        Returns:
-            List[Dict[str, Any]]: List of entity dicts containing text, label, start, end.
-        """
+        """Extract named entities and salient technical concepts from input text chunk."""
         if not text or not text.strip():
             return []
 
+        noise_words = {
+            "the", "this", "that", "these", "those", "a", "an", "it", "they",
+            "figure", "table", "section", "page", "et", "al", "eq", "fig"
+        }
+        ignored_labels = {"CARDINAL", "ORDINAL", "QUANTITY", "PERCENT", "MONEY", "TIME", "DATE"}
+        label_map = {
+            "ORG": "ORGANIZATION",
+            "PERSON": "PERSON",
+            "GPE": "LOCATION",
+            "LOC": "LOCATION",
+            "PRODUCT": "TECHNOLOGY",
+            "WORK_OF_ART": "CONCEPT",
+            "LAW": "CONCEPT",
+            "EVENT": "EVENT",
+            "NORP": "GROUP",
+            "FAC": "SYSTEM",
+        }
+        tech_hints = {
+            "neo4j": "DATABASE",
+            "chromadb": "DATABASE",
+            "chroma": "DATABASE",
+            "fastapi": "TECHNOLOGY",
+            "react": "TECHNOLOGY",
+            "vite": "TECHNOLOGY",
+            "langchain": "TECHNOLOGY",
+            "spacy": "TECHNOLOGY",
+            "pypdf": "TECHNOLOGY",
+            "ollama": "MODEL",
+            "llama": "MODEL",
+            "llama 3": "MODEL",
+            "gpt": "MODEL",
+            "bm25": "CONCEPT",
+            "graphrag": "CONCEPT",
+            "rag": "CONCEPT",
+            "dpr": "MODEL",
+            "gymnasium": "TECHNOLOGY",
+        }
+
         try:
+            entities: List[Dict[str, Any]] = []
+            seen_lower: set = set()
+
+            def _add_entity(raw_name: str, label: str, start_char: int, end_char: int) -> None:
+                fixed = (
+                    str(raw_name or "")
+                    .replace("\ufb01", "fi")
+                    .replace("\ufb02", "fl")
+                    .replace("\n", " ")
+                )
+                cleaned_name = clean_entity_text(fixed).strip(".,;:()[]{}\"' ")
+                lower = cleaned_name.lower()
+                if (
+                    len(cleaned_name) < 2
+                    or len(cleaned_name) > 54
+                    or lower in noise_words
+                    or cleaned_name.isdigit()
+                    or re.search(r"[()\[\]†‡*•=]", cleaned_name)
+                    or re.search(r"\b(?:et al|arxiv|cs\.cl)\b", lower)
+                    or lower in seen_lower
+                ):
+                    return
+                mapped_label = tech_hints.get(lower, label_map.get(label, label))
+                seen_lower.add(lower)
+                entities.append({
+                    "name": cleaned_name,
+                    "label": mapped_label,
+                    "start_char": start_char,
+                    "end_char": end_char,
+                })
+
             if self.nlp is not None:
                 doc = self.nlp(text)
-                entities = []
-                seen = set()
-
                 for ent in doc.ents:
-                    cleaned_name = clean_entity_text(ent.text)
-                    if len(cleaned_name) < 2 or cleaned_name.lower() in ("the", "this", "that", "a", "an"):
+                    if ent.label_ in ignored_labels:
                         continue
+                    _add_entity(ent.text, ent.label_, ent.start_char, ent.end_char)
 
-                    key = (cleaned_name, ent.label_)
-                    if key not in seen:
-                        seen.add(key)
-                        entities.append({
-                            "name": cleaned_name,
-                            "label": ent.label_,
-                            "start_char": ent.start_char,
-                            "end_char": ent.end_char
-                        })
-                return entities
-            else:
-                return self._fallback_extract_entities(text)
+                # Capture technical acronyms, CamelCase terms, and key noun-phrase concepts missed by default NER
+                for match in re.finditer(r"\b(?:[A-Z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)+|[A-Z]{2,}[A-Za-z0-9]*|[A-Z][a-z]+[A-Z][A-Za-z0-9]*)\b", text):
+                    _add_entity(match.group(0), "TECHNOLOGY", match.start(), match.end())
+
+                for chunk in doc.noun_chunks:
+                    chunk_clean = clean_entity_text(chunk.text).strip(".,;:()[]{}\"'")
+                    tokens = [t for t in chunk if not t.is_stop and not t.is_punct]
+                    if not tokens:
+                        continue
+                    # Trim leading articles/determiners from noun chunks cleanly
+                    while tokens and tokens[0].pos_ == "DET":
+                        tokens = tokens[1:]
+                    if not tokens or len(tokens) > 4:
+                        continue
+                    phrase = clean_entity_text(" ".join(t.text for t in tokens)).strip(".,;:()[]{}\"'")
+                    has_proper = any(t.pos_ == "PROPN" for t in tokens)
+                    lower_phrase = phrase.lower()
+                    if has_proper or lower_phrase in tech_hints or (1 <= len(tokens) <= 2 and any(t.text[0].isupper() for t in tokens)):
+                        _add_entity(phrase, "CONCEPT", chunk.start_char, chunk.end_char)
+
+                return entities[:16]
+            return self._fallback_extract_entities(text)
         except Exception as e:
             logger.error(f"Entity extraction failed: {e}")
             raise EntityExtractionError(f"Entity extraction error: {e}") from e

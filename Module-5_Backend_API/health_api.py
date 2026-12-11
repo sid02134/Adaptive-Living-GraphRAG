@@ -59,15 +59,20 @@ async def get_health_status() -> HealthResponse:
 
     # 4. Ollama Status
     try:
-        url = "http://localhost:11434/api/tags"
+        import importlib
+        mod4_cfg = importlib.import_module("Module-4_LLM_Trust_Engine.config").Module4Config
+        url = f"{mod4_cfg.OLLAMA_BASE_URL.rstrip('/')}/api/tags"
         req = urllib.request.Request(url, method="GET")
         with urllib.request.urlopen(req, timeout=2) as response:
             if response.status == 200:
-                components["ollama"] = ComponentStatus(status="online", details="Ollama Llama 3 server active")
+                components["ollama"] = ComponentStatus(
+                    status="online",
+                    details=f"Ollama server active ({mod4_cfg.LLM_MODEL_NAME})"
+                )
             else:
                 components["ollama"] = ComponentStatus(status="degraded", details=f"HTTP {response.status}")
     except Exception as e:
-        components["ollama"] = ComponentStatus(status="offline", details=f"Ollama server offline: {e}")
+        components["ollama"] = ComponentStatus(status="offline", details=f"Ollama server offline: {type(e).__name__}")
 
     overall_status = "healthy" if all(c.status == "online" for c in components.values()) else "degraded"
 

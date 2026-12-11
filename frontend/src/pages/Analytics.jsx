@@ -71,11 +71,11 @@ export const Analytics = () => {
     <div className="space-y-8">
       {/* Header */}
       <div>
-        <h2 className="text-2xl font-extrabold text-slate-100 tracking-tight flex items-center gap-2">
-          <BarChart3 className="w-6 h-6 text-purple-400" />
+        <h2 className="text-2xl font-extrabold text-[var(--text-primary)] tracking-tight flex items-center gap-2">
+          <BarChart3 className="w-6 h-6 text-[var(--accent-primary)]" />
           Knowledge Insights
         </h2>
-        <p className="text-xs text-slate-400 mt-1">
+        <p className="text-xs text-[var(--text-secondary)] mt-1">
           Activity summary from recorded knowledge evolution decisions, conflict resolutions, and your session AI queries.
         </p>
       </div>
@@ -94,7 +94,7 @@ export const Analytics = () => {
               unit="Records"
               subtitle="Logged knowledge updates"
               icon={GitMerge}
-              color="cyan"
+              color="blue"
             />
             <MetricCard
               title="Resolved Conflicts"
@@ -124,8 +124,8 @@ export const Analytics = () => {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Recorded Evolution Decisions Bar Chart */}
-            <div className="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
-              <h3 className="font-bold text-sm text-slate-200">Knowledge Evolution Decisions</h3>
+            <div className="glass-panel p-6 rounded-2xl space-y-4">
+              <h3 className="font-bold text-sm text-[var(--text-primary)]">Knowledge Evolution Decisions</h3>
               {totalDecisions === 0 ? (
                 <EmptyState
                   title="No evolution decisions recorded yet"
@@ -136,18 +136,18 @@ export const Analytics = () => {
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={decisionChartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-                      <XAxis dataKey="name" stroke="#94A3B8" fontSize={11} />
-                      <YAxis stroke="#94A3B8" fontSize={11} allowDecimals={false} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                      <XAxis dataKey="name" stroke="var(--chart-axis)" fontSize={11} />
+                      <YAxis stroke="var(--chart-axis)" fontSize={11} allowDecimals={false} />
                       <Tooltip
                         contentStyle={{
-                          backgroundColor: '#0F172A',
-                          borderColor: '#1E293B',
+                          backgroundColor: 'var(--bg-card)',
+                          borderColor: 'var(--border-color)',
                           borderRadius: '12px',
-                          color: '#F8FAFC',
+                          color: 'var(--text-primary)',
                         }}
                       />
-                      <Bar dataKey="count" fill="#6366F1" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="count" fill="#2563EB" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -155,8 +155,8 @@ export const Analytics = () => {
             </div>
 
             {/* Session AI Chat Trust Scores */}
-            <div className="glass-panel p-6 rounded-2xl border border-slate-800 space-y-4">
-              <h3 className="font-bold text-sm text-slate-200">Session Query Trust Scores (%)</h3>
+            <div className="glass-panel p-6 rounded-2xl space-y-4">
+              <h3 className="font-bold text-sm text-[var(--text-primary)]">Session Query Trust Scores (%)</h3>
               {sessionTrustChartData.length === 0 ? (
                 <EmptyState
                   title="No session AI queries yet"
@@ -167,18 +167,18 @@ export const Analytics = () => {
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={sessionTrustChartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-                      <XAxis dataKey="name" stroke="#94A3B8" fontSize={11} />
-                      <YAxis domain={[0, 100]} stroke="#94A3B8" fontSize={11} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" />
+                      <XAxis dataKey="name" stroke="var(--chart-axis)" fontSize={11} />
+                      <YAxis domain={[0, 100]} stroke="var(--chart-axis)" fontSize={11} />
                       <Tooltip
                         contentStyle={{
-                          backgroundColor: '#0F172A',
-                          borderColor: '#1E293B',
+                          backgroundColor: 'var(--bg-card)',
+                          borderColor: 'var(--border-color)',
                           borderRadius: '12px',
-                          color: '#F8FAFC',
+                          color: 'var(--text-primary)',
                         }}
                       />
-                      <Bar dataKey="trust" fill="#38BDF8" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="trust" fill="#059669" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>

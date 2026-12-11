@@ -148,6 +148,82 @@ def test_hybrid_retriever_bm25_reranks_exact_keyword_match():
     print("[PASSED] BM25 candidate reranking test")
 
 
+def test_multi_document_balanced_retrieval_and_corpus_bm25():
+    """Ensure multi-document queries return balanced chunks across selected filenames and corpus BM25 hits."""
+    class ChromaStub:
+        collection_name = "test_multi"
+
+        def get_corpus_chunks(self, where=None, limit=800):
+            return [
+                {
+                    "id": "a_bm25",
+                    "document": "RAG-Sequence marginalizes over latent documents across the entire sequence.",
+                    "metadata": {"source_file": "docA.pdf", "chunk_index": 2, "page_number": 3},
+                },
+                {
+                    "id": "b_bm25",
+                    "document": "GraphRAG builds hierarchical Leiden communities for global sensemaking.",
+                    "metadata": {"source_file": "docB.pdf", "chunk_index": 4, "page_number": 5},
+                },
+            ]
+
+    class VectorStub:
+        chroma_manager = ChromaStub()
+
+        def _normalize_query(self, q):
+            return q
+
+        def _build_search_query(self, q, chat_history=None):
+            return q
+
+        def _build_where_filter(self, document_id=None, filename=None, document_ids=None, filenames=None):
+            files = filenames or ([filename] if filename else [])
+            return ({"source_file": {"$in": files}} if len(files) > 1 else None), [], files
+
+        def _is_reference_noise(self, _text):
+            return False
+
+        def retrieve(self, *_args, **_kwargs):
+            return [
+                {
+                    "id": "a_vec_1",
+                    "document": "RAG uses dense passage retrieval.",
+                    "metadata": {"source_file": "docA.pdf", "chunk_index": 0, "page_number": 1},
+                    "similarity_score": 0.92,
+                },
+                {
+                    "id": "a_vec_2",
+                    "document": "DPR initializes the retriever.",
+                    "metadata": {"source_file": "docA.pdf", "chunk_index": 1, "page_number": 2},
+                    "similarity_score": 0.89,
+                },
+            ]
+
+    class GraphStub:
+        def retrieve(self, *_args, **_kwargs):
+            return {"chunk_scores": {}, "subgraph": {"nodes": [], "edges": []}}
+
+    retriever = HybridRetriever(vector_retriever=VectorStub(), graph_retriever=GraphStub())
+    result = retriever.retrieve(
+        "Compare RAG-Sequence and Leiden communities",
+        top_k=4,
+        alpha=0.6,
+        filenames=["docA.pdf", "docB.pdf"]
+    )
+    returned_files = {(c.get("metadata") or {}).get("source_file") for c in result["chunks"]}
+    assert "docA.pdf" in returned_files
+    assert "docB.pdf" in returned_files
+    print("[PASSED] Multi-document balanced retrieval + corpus BM25 test")
+
+
+def test_query_normalization_fixes_typos():
+    vr = VectorRetriever.__new__(VectorRetriever)
+    norm = vr._normalize_query("how does Pasage Retreival work in this papr?")
+    assert "passage retrieval" in norm.lower()
+    assert "paper" in norm.lower()
+    print("[PASSED] Contextual query typo normalization test")
+
+
 def test_prompt_builder():
     """Test Llama 3 prompt assembly."""
     pb = PromptBuilder()

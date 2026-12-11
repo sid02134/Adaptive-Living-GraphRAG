@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { getIndexedDocuments } from '../services/documentService';
+import { listSessions, getSessionById, deleteSessionById } from '../services/chatService';
 
 const AppContext = createContext();
 
@@ -8,11 +9,35 @@ const createWelcomeMessage = () => ({
   sender: 'bot',
   isWelcome: true,
   answer:
-    'Hi! Select an uploaded PDF above (or search across all your documents) and ask me anything—summaries, explanations in simple language, methodology, findings, or follow-up questions.',
+    'Hi! Select one or more uploaded PDFs above (or search across your entire library) and ask me anything—summaries, multi-document comparisons, clear explanations, or follow-up questions.',
   citations: [],
 });
 
+const getInitialTheme = () => {
+  try {
+    const saved = window.localStorage.getItem('graphrag_theme');
+    return saved === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+};
+
 export const AppProvider = ({ children }) => {
+  const [theme, setTheme] = useState(getInitialTheme);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      window.localStorage.setItem('graphrag_theme', theme);
+    } catch {
+      // Ignore storage errors cleanly
+    }
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+  };
+
   // User-facing retrieval & answer preferences
   const [settings, setSettings] = useState({
     topK: 5,
@@ -23,12 +48,26 @@ export const AppProvider = ({ children }) => {
   // Indexed documents available in the knowledge base
   const [uploadedDocuments, setUploadedDocuments] = useState([]);
 
-  // Currently selected document filter for AI Chat (null = search all indexed documents)
-  const [selectedDocument, setSelectedDocument] = useState(null);
+  // Multi-document selection (empty = search all indexed documents)
+  const [selectedDocuments, setSelectedDocuments] = useState([]);
+
+  // Legacy single-doc helper kept synchronized cleanly for components referencing selectedDocument
+  const selectedDocument = selectedDocuments.length === 1 ? selectedDocuments[0] : null;
+  const setSelectedDocument = (doc) => {
+    if (!doc) {
+      setSelectedDocuments([]);
+    } else {
+      setSelectedDocuments([doc]);
+    }
+  };
+
+  // Session-isolated conversations
+  const [sessions, setSessions] = useState([]);
+  const [activeSessionId, setActiveSessionId] = useState(() => `session_${Date.now().toString(36)}`);
+  const [chatMessages, setChatMessages] = useState([createWelcomeMessage()]);
 
   // Real AI Chat query evaluations recorded during the current session
   const [queryHistory, setQueryHistory] = useState([]);
-  const [chatMessages, setChatMessages] = useState([createWelcomeMessage()]);
 
   const refreshDocuments = useCallback(async () => {
     try {
@@ -51,9 +90,58 @@ export const AppProvider = ({ children }) => {
     }
   }, []);
 
+  const refreshSessions = useCallback(async () => {
+    try {
+      const res = await listSessions();
+      if (Array.isArray(res?.sessions)) {
+        setSessions(res.sessions);
+      }
+    } catch {
+      // Non-blocking if backend offline
+    }
+  }, []);
+
   useEffect(() => {
     refreshDocuments();
-  }, [refreshDocuments]);
+    refreshSessions();
+  }, [refreshDocuments, refreshSessions]);
+
+  const startNewSession = () => {
+    const freshId = `session_${Date.now().toString(36)}`;
+    setActiveSessionId(freshId);
+    setChatMessages([createWelcomeMessage()]);
+  };
+
+  const loadSession = async (sessionId) => {
+    try {
+      const data = await getSessionById(sessionId);
+      if (data && Array.isArray(data.messages)) {
+        setActiveSessionId(sessionId);
+        const mapped = data.messages.map((m, idx) => ({
+          id: `hist-${sessionId}-${idx}`,
+          sender: m.role === 'user' ? 'user' : 'bot',
+          text: m.role === 'user' ? m.content : undefined,
+          answer: m.role === 'assistant' ? m.content : undefined,
+          citations: m.citations || [],
+        }));
+        setChatMessages(mapped.length > 0 ? mapped : [createWelcomeMessage()]);
+      }
+    } catch {
+      // Ignore if missing
+    }
+  };
+
+  const removeSession = async (sessionId) => {
+    try {
+      await deleteSessionById(sessionId);
+      setSessions((prev) => prev.filter((s) => s.session_id !== sessionId));
+      if (activeSessionId === sessionId) {
+        startNewSession();
+      }
+    } catch {
+      // Ignore if missing
+    }
+  };
 
   const addDocument = (docInfo) => {
     const newDoc = {
@@ -69,11 +157,12 @@ export const AppProvider = ({ children }) => {
       const filtered = prev.filter((d) => d.filename !== newDoc.filename);
       return [newDoc, ...filtered];
     });
-    // Automatically focus AI Chat on the newly uploaded document
-    setSelectedDocument({
-      document_id: newDoc.document_id,
-      filename: newDoc.filename,
-    });
+    setSelectedDocuments([
+      {
+        document_id: newDoc.document_id,
+        filename: newDoc.filename,
+      },
+    ]);
   };
 
   const recordQueryResult = (result) => {
@@ -96,6 +185,9 @@ export const AppProvider = ({ children }) => {
   return (
     <AppContext.Provider
       value={{
+        theme,
+        setTheme,
+        toggleTheme,
         settings,
         setSettings,
         uploadedDocuments,
@@ -103,6 +195,14 @@ export const AppProvider = ({ children }) => {
         addDocument,
         selectedDocument,
         setSelectedDocument,
+        selectedDocuments,
+        setSelectedDocuments,
+        sessions,
+        activeSessionId,
+        refreshSessions,
+        startNewSession,
+        loadSession,
+        removeSession,
         chatMessages,
         setChatMessages,
         queryHistory,

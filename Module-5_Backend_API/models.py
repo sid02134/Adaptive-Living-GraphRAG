@@ -32,6 +32,9 @@ class UploadResponse(BaseModel):
     extracted_characters: Optional[int] = Field(None, description="Extracted character count")
     chunks_processed: int = Field(..., description="Number of text chunks created and stored")
     entities_extracted: int = Field(..., description="Number of entities extracted")
+    neo4j_persisted: bool = Field(True, description="True if graph data persisted to Neo4j, False if in-memory fallback")
+    graph_storage_mode: str = Field("neo4j", description="Active graph storage backend mode")
+    warning: Optional[str] = Field(None, description="Warning if Neo4j fallback mode was used")
     graph_building_summary: Dict[str, Any] = Field(..., description="Summary of graph relationship construction")
 
 
@@ -44,6 +47,9 @@ class AskRequest(BaseModel):
     alpha: Optional[float] = Field(0.6, ge=0.0, le=1.0, description="Hybrid vector score weight alpha")
     document_id: Optional[str] = Field(None, description="Optional document ID filter")
     filename: Optional[str] = Field(None, description="Optional source filename filter")
+    document_ids: Optional[List[str]] = Field(default=None, description="Optional multiple document IDs filter")
+    filenames: Optional[List[str]] = Field(default=None, description="Optional multiple source filenames filter")
+    session_id: Optional[str] = Field(None, description="Optional chat session ID for isolated conversational memory")
     chat_history: Optional[List[Dict[str, str]]] = Field(default=None, description="Recent conversation turns")
 
 
@@ -65,6 +71,7 @@ class SourceCitation(BaseModel):
 
 class AskResponse(BaseModel):
     query: str = Field(..., description="Original query text")
+    session_id: Optional[str] = Field(None, description="Chat session ID when session tracking is active")
     answer: str = Field(..., description="Generated text answer")
     markdown_response: str = Field(..., description="Complete GitHub Markdown response")
     trust_score: float = Field(..., description="Overall Trust score [0.0 - 1.0]")
@@ -83,12 +90,17 @@ class AskResponse(BaseModel):
 class GraphNode(BaseModel):
     id: str = Field(..., description="Node unique ID or name")
     label: str = Field("Entity", description="Node label/category")
+    source_document: Optional[str] = Field(None, description="Originating PDF filename")
+    page_number: Optional[int] = Field(None, description="PDF page reference if known")
 
 
 class GraphEdge(BaseModel):
     source: str = Field(..., description="Source node ID")
     target: str = Field(..., description="Target node ID")
     relationship: str = Field(..., description="Edge relationship type")
+    evidence: Optional[str] = Field(None, description="Supporting sentence evidence from uploaded document")
+    source_document: Optional[str] = Field(None, description="Originating PDF filename")
+    page_number: Optional[int] = Field(None, description="PDF page reference if known")
 
 
 class GraphResponse(BaseModel):
@@ -96,6 +108,10 @@ class GraphResponse(BaseModel):
     total_edges: int = Field(..., description="Total edges count")
     nodes: List[GraphNode] = Field(..., description="List of graph nodes")
     edges: List[GraphEdge] = Field(..., description="List of graph edges")
+    source_documents: List[str] = Field(default_factory=list, description="Available source documents in graph")
+    entity_types: List[str] = Field(default_factory=list, description="Available entity types in graph")
+    source: str = Field("neo4j", description="Active graph store backend")
+    persisted: bool = Field(True, description="True when backed by live persistent Neo4j, False in memory fallback")
 
 
 # ----------------------------------------------------

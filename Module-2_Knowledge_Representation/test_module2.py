@@ -180,6 +180,56 @@ def test_graph_builder_preserves_page_metadata_without_deleting_source():
     print("[PASSED] GraphBuilder page metadata and preservation test")
 
 
+def test_semantic_relationship_extraction_requires_evidence():
+    """Verify predicate-backed triples match SVO sentences and avoid blind chunk co-occurrence."""
+    ext = EntityExtractor()
+    rb = RelationshipBuilder(nlp=getattr(ext, "nlp", None))
+    sample = "GraphRAG uses Neo4j. Neo4j stores connected entities. FastAPI provides graph data."
+    entities = [
+        {"name": "GraphRAG", "label": "CONCEPT"},
+        {"name": "Neo4j", "label": "DATABASE"},
+        {"name": "connected entities", "label": "CONCEPT"},
+        {"name": "FastAPI", "label": "TECHNOLOGY"},
+        {"name": "graph data", "label": "CONCEPT"},
+    ]
+    rels = rb.build_chunk_relationships(
+        doc_name="kg_sample.pdf",
+        chunk_id="chunk_kg_1",
+        chunk_text=sample,
+        entities=entities,
+        topics=["Knowledge Graphs"],
+        keywords=["graphrag", "neo4j"],
+        page_number=2,
+    )
+    triples = {(r["source_id"], r["rel_type"], r["target_id"]) for r in rels["RELATED_TO"]}
+    assert ("GraphRAG", "USES", "Neo4j") in triples
+    assert ("Neo4j", "STORES", "connected entities") in triples
+    assert ("FastAPI", "PROVIDES", "graph data") in triples
+    # Unrelated co-occurring pair across sentences must NOT be falsely linked
+    assert not any(t[0] == "GraphRAG" and t[2] == "FastAPI" for t in triples)
+    assert all(r.get("evidence") and r.get("source_document") == "kg_sample.pdf" and r.get("page_number") == 2 for r in rels["RELATED_TO"])
+    print("[PASSED] Evidence-backed semantic relationship extraction test")
+
+
+def test_neo4j_manager_distinguishes_fallback_from_persistence():
+    """Ensure Neo4jManager explicitly distinguishes fallback mode from persistent Neo4j writes."""
+    nm = Neo4jManager(uri="bolt://127.0.0.1:17999", username="neo4j", password="invalid")
+    assert nm._fallback_mode is True
+    res = nm.batch_insert_graph_data({
+        "RELATED_TO": [{
+            "source_type": "Entity",
+            "source_id": "TestA",
+            "target_type": "Entity",
+            "target_id": "TestB",
+            "rel_type": "USES",
+        }]
+    })
+    assert isinstance(res, dict)
+    assert res["persistent"] is False
+    assert res["storage_mode"] == "memory_fallback"
+    print("[PASSED] Neo4jManager fallback vs persistence reporting test")
+
+
 if __name__ == "__main__":
     print("\nRunning Module 2 Unit & Integration Tests...\n" + "=" * 50)
     test_embedding_generator()

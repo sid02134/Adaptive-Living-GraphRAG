@@ -194,10 +194,15 @@ class ChromaManager:
             return True
         for key, val in where.items():
             if key == "$and" and isinstance(val, list):
-                return all(self._matches_where(metadata, sub) for sub in val)
-            if key == "$or" and isinstance(val, list):
-                return any(self._matches_where(metadata, sub) for sub in val)
-            if metadata.get(key) != val:
+                if not all(self._matches_where(metadata, sub) for sub in val):
+                    return False
+            elif key == "$or" and isinstance(val, list):
+                if not any(self._matches_where(metadata, sub) for sub in val):
+                    return False
+            elif isinstance(val, dict) and "$in" in val and isinstance(val["$in"], list):
+                if metadata.get(key) not in val["$in"]:
+                    return False
+            elif metadata.get(key) != val:
                 return False
         return True
 
@@ -303,6 +308,48 @@ class ChromaManager:
             return items
         except Exception as e:
             logger.warning(f"Failed to fetch filtered document chunks ({where}): {e}")
+            return []
+
+    def get_corpus_chunks(
+        self,
+        where: Optional[Dict[str, Any]] = None,
+        limit: int = 800
+    ) -> List[Dict[str, Any]]:
+        """Fetch chunks across selected documents (or entire corpus) for lexical BM25 scoring."""
+        try:
+            items: List[Dict[str, Any]] = []
+            if self.collection is not None:
+                get_kwargs: Dict[str, Any] = {"include": ["documents", "metadatas"], "limit": limit}
+                if where:
+                    get_kwargs["where"] = where
+                res = self.collection.get(**get_kwargs)
+                ids = res.get("ids", []) if res else []
+                docs = res.get("documents", []) if res else []
+                metas = res.get("metadatas", []) if res else []
+                for cid, doc, meta in zip(ids, docs, metas):
+                    items.append({
+                        "id": cid,
+                        "document": doc,
+                        "metadata": meta or {},
+                        "distance": 0.5,
+                        "similarity_score": 0.0,
+                    })
+            elif hasattr(self, "fallback_data"):
+                for row in self.fallback_data:
+                    meta = row.get("metadata", {}) or {}
+                    if self._matches_where(meta, where):
+                        items.append({
+                            "id": row["id"],
+                            "document": row["document"],
+                            "metadata": meta,
+                            "distance": 0.5,
+                            "similarity_score": 0.0,
+                        })
+                        if len(items) >= limit:
+                            break
+            return items
+        except Exception as e:
+            logger.warning(f"Failed to fetch corpus chunks ({where}): {e}")
             return []
 
     def list_documents(self) -> List[Dict[str, Any]]:

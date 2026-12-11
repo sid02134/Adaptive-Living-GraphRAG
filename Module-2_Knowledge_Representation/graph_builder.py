@@ -71,7 +71,7 @@ class GraphBuilder:
         self.embedding_generator = EmbeddingGenerator()
         self.chroma_manager = ChromaManager()
         self.entity_extractor = EntityExtractor()
-        self.relationship_builder = RelationshipBuilder()
+        self.relationship_builder = RelationshipBuilder(nlp=getattr(self.entity_extractor, "nlp", None))
         self.neo4j_manager = Neo4jManager()
 
     def build_knowledge_graph(self, processed_documents: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -160,22 +160,34 @@ class GraphBuilder:
                 f"for '{doc_name}' (document_id={doc_id})."
             )
 
-            # 4. Extract Entities, Topics, Keywords, & Build Graph Relationships
-            for chunk_id, chunk_text in zip(chunk_ids, chunks):
+            # 4. Extract Entities, Topics, Keywords, & Build Evidence-Backed Graph Relationships
+            for idx_c, (chunk_id, chunk_text) in enumerate(zip(chunk_ids, chunks)):
                 entities = self.entity_extractor.extract_entities(chunk_text)
                 keywords = self.entity_extractor.extract_keywords(chunk_text)
                 topics = self.entity_extractor.extract_topics(chunk_text)
+                page_num = chunk_pages[idx_c] if idx_c < len(chunk_pages) and isinstance(chunk_pages[idx_c], int) else None
 
                 total_entities += len(entities)
 
-                chunk_rels = self.relationship_builder.build_chunk_relationships(
-                    doc_name=doc_name,
-                    chunk_id=chunk_id,
-                    chunk_text=chunk_text,
-                    entities=entities,
-                    topics=topics,
-                    keywords=keywords
-                )
+                try:
+                    chunk_rels = self.relationship_builder.build_chunk_relationships(
+                        doc_name=doc_name,
+                        chunk_id=chunk_id,
+                        chunk_text=chunk_text,
+                        entities=entities,
+                        topics=topics,
+                        keywords=keywords,
+                        page_number=page_num,
+                    )
+                except TypeError:
+                    chunk_rels = self.relationship_builder.build_chunk_relationships(
+                        doc_name=doc_name,
+                        chunk_id=chunk_id,
+                        chunk_text=chunk_text,
+                        entities=entities,
+                        topics=topics,
+                        keywords=keywords,
+                    )
 
                 for rel_key, rel_list in chunk_rels.items():
                     all_relationships[rel_key].extend(rel_list)
@@ -184,7 +196,15 @@ class GraphBuilder:
 
         # 5. Insert Relationships into Neo4j
         logger.info("Batch inserting extracted nodes and relationships into Neo4j...")
-        self.neo4j_manager.batch_insert_graph_data(all_relationships)
+        storage_info = self.neo4j_manager.batch_insert_graph_data(all_relationships)
+        if not isinstance(storage_info, dict):
+            is_persistent = not getattr(self.neo4j_manager, "_fallback_mode", False)
+            storage_info = {
+                "persistent": is_persistent,
+                "storage_mode": "neo4j" if is_persistent else "memory_fallback",
+            }
+        neo4j_persisted = bool(storage_info.get("persistent", False))
+        storage_mode = storage_info.get("storage_mode", "neo4j" if neo4j_persisted else "memory_fallback")
 
         if total_chunks == 0 or total_chunks_stored == 0:
             return {
@@ -196,6 +216,8 @@ class GraphBuilder:
                 "chunks_stored": total_chunks_stored,
                 "collection_name": self.chroma_manager.collection_name,
                 "total_entities_extracted": total_entities,
+                "neo4j_persisted": neo4j_persisted,
+                "graph_storage_mode": storage_mode,
                 "relationships_created": {k: len(v) for k, v in all_relationships.items()}
             }
 
@@ -208,8 +230,15 @@ class GraphBuilder:
             "embeddings_generated": total_embeddings,
             "chunks_stored": total_chunks_stored,
             "total_entities_extracted": total_entities,
+            "neo4j_persisted": neo4j_persisted,
+            "graph_storage_mode": storage_mode,
             "relationships_created": {k: len(v) for k, v in all_relationships.items()}
         }
+        if not neo4j_persisted:
+            summary["warning"] = (
+                "Neo4j is unavailable; graph entities and relationships were held in temporary "
+                "in-memory fallback only and were not persisted to Neo4j."
+            )
 
         logger.info(f"GraphBuilder pipeline completed successfully: {summary}")
         return summary

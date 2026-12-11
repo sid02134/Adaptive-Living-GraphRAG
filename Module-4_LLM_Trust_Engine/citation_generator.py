@@ -61,24 +61,50 @@ class CitationGenerator:
         trust_logger.info(f"Generated {len(citations)} citation record(s).")
         return citations
 
-    def validate_inline_citations(self, answer: str, chunks: List[Dict[str, Any]]) -> str:
-        """Remove inline source labels that do not exactly match retrieved evidence."""
-        valid_labels = set()
+    def _valid_label_sets(self, chunks: List[Dict[str, Any]]) -> tuple[set, dict]:
+        """Build allowed citation label forms mapped to canonical `[Source: file(, Page: N)]`."""
+        canonical_by_key = {}
         for chunk in chunks:
             metadata = chunk.get("metadata", {}) or {}
             source_file = metadata.get("filename") or metadata.get("source_file")
             if not source_file:
                 continue
+            src = str(source_file)
             page_number = metadata.get("page_number")
             if isinstance(page_number, int):
-                valid_labels.add(f"{source_file}, Page: {page_number}")
+                canonical = f"[Source: {src}, Page: {page_number}]"
+                for alias in (
+                    f"{src}, Page: {page_number}",
+                    f"{src}, Page {page_number}",
+                    f"{src}, p. {page_number}",
+                    f"{src}, p.{page_number}",
+                ):
+                    canonical_by_key[alias] = canonical
             else:
-                valid_labels.add(str(source_file))
+                canonical = f"[Source: {src}]"
+                canonical_by_key[src] = canonical
+        return set(canonical_by_key.keys()), canonical_by_key
 
-        return self._inline_citation_pattern.sub(
-            lambda match: match.group(0) if match.group(1).strip() in valid_labels else "",
+    def validate_inline_citations(self, answer: str, chunks: List[Dict[str, Any]]) -> str:
+        """Normalize verified inline citations and remove citations pointing to unretrieved sources/pages."""
+        valid_labels, canonical_by_key = self._valid_label_sets(chunks)
+
+        # Normalize [Source: ...] first
+        normalized = self._inline_citation_pattern.sub(
+            lambda match: canonical_by_key.get(match.group(1).strip(), ""),
             answer
         )
+        # Also validate shorthand [Document.pdf, Page 5] or [Document.pdf] forms
+        shorthand_pattern = re.compile(r"\[([^\]\[]+?\.pdf(?:\s*,\s*(?:Page:?|p\.?)\s*\d+)?)\]", re.IGNORECASE)
+        normalized = shorthand_pattern.sub(
+            lambda match: canonical_by_key.get(match.group(1).strip(), "")
+            if not match.group(0).startswith("[Source:")
+            else match.group(0),
+            normalized
+        )
+        # Clean up any leftover empty double spaces from stripped invalid citations
+        normalized = re.sub(r"[ \t]{2,}", " ", normalized)
+        return normalized.strip()
 
     def has_valid_inline_citations(self, answer: str) -> bool:
         """Return whether an answer contains at least one source-label citation."""
